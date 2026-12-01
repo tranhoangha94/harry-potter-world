@@ -13,7 +13,9 @@ export class PlayerAvatar {
   readonly group = new THREE.Group();
   readonly tip = new THREE.Object3D();
   private figure: THREE.Object3D | null = null;
-  private readonly armBinds: ArmBind[] = [];
+  private readonly limbBinds: LimbBind[] = [];
+  private idleT = 0;
+  private landT = 0;
   private readonly body = new THREE.Group();
   private readonly head = new THREE.Group();
   private readonly armL = new THREE.Group();
@@ -148,7 +150,7 @@ export class PlayerAvatar {
     if (model) {
       this.figure = model.root;
       this.group.add(model.root);
-      this.bindArms(model.root);
+      this.bindLimbs(model.root);
       model.root.add(this.tip);
     } else this.group.add(this.body, this.legL, this.legR);
     this.group.add(this.shield);
@@ -167,55 +169,36 @@ export class PlayerAvatar {
     return this.tip.getWorldPosition(out);
   }
 
-  /** Title-screen idle, facing whatever yaw the caller set. */
+  /** Title-screen idle. A slow breath only — the idle stays quiet. */
   pose(time: number): void {
-    this.head.rotation.y = Math.sin(time * 0.4) * 0.12;
+    this.head.rotation.y = Math.sin(time * 0.4) * 0.08;
     this.head.rotation.x = 0;
-    this.armR.rotation.x = 0.35;
-    this.armL.rotation.x = 0.15 + Math.sin(time * 0.8) * 0.04;
-    this.legL.rotation.x = 0;
-    this.legR.rotation.x = 0;
-    this.body.position.y = Math.sin(time * 1.3) * 0.015;
     this.shield.visible = false;
-    this.swingArms(Math.sin(time * 1.6) * 0.08, 0);
-    if (this.figure) {
-      this.figure.position.y = Math.sin(time * 1.3) * 0.015;
-      this.figure.rotation.x = 0;
-      this.figure.rotation.z = 0;
-    }
+    this.applyLocomotion(0, 0, 0, 0, false, false, 0, time);
   }
 
   update(player: PlayerController, dt: number, speed: number, shielding: boolean, cast: number): void {
     this.group.position.copy(player.pos);
     this.group.rotation.y = player.yaw;
-    const gait = player.onGround ? Math.min(1, speed / 3.2) : 0;
-    const swing = Math.sin(player.bobPhase * 2);
-    this.legL.rotation.x = swing * 0.7 * gait;
-    this.legR.rotation.x = -swing * 0.7 * gait;
-    this.armL.rotation.x = -swing * 0.45 * gait + 0.1;
-    const aim = 0.45 + cast * 0.7;
-    this.armR.rotation.x = aim + (shielding ? 0.3 : 0);
-    this.body.position.y = player.onGround ? Math.abs(swing) * 0.03 * gait : 0;
-    this.body.rotation.x = player.onGround ? 0.04 * gait : 0.12;
-    this.head.rotation.y = Math.sin(player.bobPhase) * 0.05 * gait;
-    this.head.rotation.x = -player.pitch * 0.25;
     this.shield.visible = shielding;
-    const stride = swing * 0.62 * gait + Math.sin(player.bobPhase * 0.35) * 0.05;
-    this.swingArms(stride, cast + (shielding ? 0.25 : 0));
-    if (this.figure) {
-      this.figure.position.y = player.onGround ? Math.abs(swing) * 0.045 * gait : 0;
-      this.figure.rotation.x = player.onGround ? -0.08 * gait : 0.1;
-      this.figure.rotation.z = swing * 0.05 * gait;
-    }
-    void dt;
+    this.head.rotation.y = Math.sin(player.bobPhase) * 0.04 * Math.min(1, speed / 4);
+    this.head.rotation.x = -player.pitch * 0.25;
+    this.idleT += dt;
+    if (player.landEvent > 8) this.landT = 0.42;
+    else if (player.landEvent > 0) this.landT = Math.max(this.landT, 0.24);
+    this.landT = Math.max(0, this.landT - dt);
+    const moving = player.onGround ? Math.min(1, speed / 4.2) : 0;
+    const run = player.onGround ? Math.min(1, Math.max(0, (speed - 6.2) / 3)) : 0;
+    this.applyLocomotion(player.bobPhase, moving, run, cast, shielding, !player.onGround, player.vel.y, this.idleT);
   }
 
   /**
-   * The imported figure is one solid mesh in an A-pose, with no arm bones.
-   * Vertices out past the shoulders are the arms: drop them to the sides, then
-   * swing them opposite each other while walking.
+   * In-place cycle. The player controller is the root motion.
+   * The figure has no bones, so sleeves and trouser legs are bent around the joints.
+   * Walk (24 frames at 30fps): contact, down, passing, up, then the other foot.
+   * One full bobPhase turn is those two steps. Arms lag the legs by a couple of frames.
    */
-  private bindArms(root: THREE.Object3D): void {
+  private bindLimbs(root: THREE.Object3D): void {
     const box = new THREE.Box3();
     root.traverse((o) => {
       const mesh = o as THREE.Mesh;
@@ -223,27 +206,108 @@ export class PlayerAvatar {
       mesh.geometry = mesh.geometry.clone();
       const attr = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
       box.setFromBufferAttribute(attr);
-      if (Math.max(Math.abs(box.min.x), box.max.x) < 0.45) return;
+      const reach = Math.max(Math.abs(box.min.x), box.max.x);
+      const armMesh = reach > 0.45 && box.max.y > 1 && box.min.y > 0.7;
+      if (!armMesh && box.min.y > 0.95) return;
       const base = new Float32Array(attr.array);
       const side = new Uint8Array(attr.count);
       const weight = new Float32Array(attr.count);
+      let used = false;
       for (let i = 0; i < attr.count; i++) {
         const x = base[i * 3];
         const y = base[i * 3 + 1];
-        const ax = Math.abs(x);
-        if (y < 0.82 || ax < 0.16) continue;
-        const t = Math.min(1, (ax - 0.16) / 0.2);
-        weight[i] = t * t * (3 - 2 * t);
-        side[i] = x < 0 ? 1 : 2;
+        if (armMesh) {
+          const ax = Math.abs(x);
+          if (y < 0.82 || ax < 0.16) continue;
+          const t = Math.min(1, (ax - 0.16) / 0.2);
+          weight[i] = t * t * (3 - 2 * t);
+          side[i] = x < 0 ? 1 : 2;
+          used = true;
+        } else if (y < 0.94 && Math.abs(x) > 0.03) {
+          const down = Math.min(1, (0.94 - y) / 0.32);
+          const s = down * down * (3 - 2 * down);
+          weight[i] = s * Math.min(1, Math.abs(x) / 0.08);
+          side[i] = x < 0 ? 1 : 2;
+          if (weight[i] > 0) used = true;
+        }
       }
-      this.armBinds.push({ attr, base, side, weight });
+      if (used) this.limbBinds.push({ attr, base, side, weight, kind: armMesh ? 'arm' : 'leg' });
     });
   }
 
-  private swingArms(stride: number, cast: number): void {
-    if (this.armBinds.length === 0) return;
-    for (const bind of this.armBinds) {
-      const { attr, base, side, weight } = bind;
+  private applyLocomotion(
+    phase: number,
+    moving: number,
+    run: number,
+    cast: number,
+    shielding: boolean,
+    airborne: boolean,
+    vy: number,
+    time: number,
+  ): void {
+    const stride = Math.cos(phase);
+    const lagged = Math.cos(phase - 0.55);
+    const legAmp = (0.7 + run * 0.4) * moving;
+    const armAmp = (0.55 + run * 0.45) * moving;
+    let rightLeg = stride * legAmp;
+    let leftLeg = -stride * legAmp;
+    let rightArm = -lagged * armAmp;
+    let leftArm = lagged * armAmp;
+    let raiseL = 0;
+    let raiseR = 0;
+    let pitch = airborne ? 0 : -0.08 * moving - 0.2 * run;
+    let roll = airborne || moving < 0.08 ? Math.sin(time * 0.7) * 0.012 : Math.sin(phase) * 0.05 * moving;
+    let hip = airborne ? 0 : moving < 0.08 ? Math.sin(time * 1.5) * 0.012 : -Math.sin(phase * 2) * 0.07 * (1 - run * 0.7) * moving + run * 0.03;
+
+    if (airborne && vy < -2) {
+      rightLeg = leftLeg = -0.5;
+      rightArm = leftArm = -0.2;
+      raiseL = raiseR = 0.55;
+      pitch = 0.48;
+      roll = Math.sin(time * 11) * 0.12;
+      hip = 0;
+    } else if (airborne) {
+      rightLeg = leftLeg = 0.65;
+      rightArm = leftArm = -0.6;
+      raiseL = raiseR = 0.35;
+      pitch = -0.22;
+      hip = 0.02;
+    } else if (moving < 0.08) {
+      const breathe = Math.sin(time * 1.5);
+      rightArm = 0.05 * breathe;
+      leftArm = -0.04 * breathe;
+      rightLeg = leftLeg = 0;
+    }
+
+    if (!airborne && this.landT > 0) {
+      const k = this.landT / 0.42;
+      hip -= 0.18 * k;
+      pitch = 0.5 * k;
+      rightArm = 0.6 * k;
+      leftArm = 0.45 * k;
+      rightLeg = leftLeg = 0.3 * k;
+      raiseL = raiseR = 0.25 * k;
+      roll = 0;
+    }
+
+    const flick = wandFlourish(cast);
+    rightArm += flick.swing + (cast < 0.05 && !airborne ? Math.sin(time * 2.4) * 0.12 : 0);
+    raiseR = Math.max(raiseR, flick.raise);
+    if (shielding) {
+      leftArm = 0.7;
+      raiseL = Math.max(raiseL, 0.6);
+      pitch = Math.min(pitch, -0.05);
+    }
+
+    this.legL.rotation.x = leftLeg;
+    this.legR.rotation.x = rightLeg;
+    this.armL.rotation.x = leftArm * 0.8;
+    this.armR.rotation.x = 0.15 + rightArm;
+    this.body.position.y = hip;
+    this.body.rotation.x = pitch;
+
+    for (const bind of this.limbBinds) {
+      const { attr, base, side, weight, kind } = bind;
       for (let i = 0; i < side.length; i++) {
         const s = side[i];
         const w = weight[i];
@@ -253,23 +317,44 @@ export class PlayerAvatar {
           continue;
         }
         const left = s === 1;
-        const swing = (left ? stride : -stride + 0.15 + cast * 1.05) * w;
-        const p = bendArm(base[o], base[o + 1], base[o + 2], left, (left ? 0.95 : -0.95) * w, swing);
+        const swing = (kind === 'arm' ? (left ? leftArm : rightArm) : left ? leftLeg : rightLeg) * w;
+        const raise = left ? raiseL : raiseR;
+        const p = kind === 'arm'
+          ? bendArm(base[o], base[o + 1], base[o + 2], left, (left ? 0.95 : -0.95) * w * (1 - raise), swing)
+          : bendLeg(base[o], base[o + 1], base[o + 2], left, swing);
         attr.setXYZ(i, p.x, p.y, p.z);
       }
       attr.needsUpdate = true;
     }
-    const tip = bendArm(0.5, 0.95, -0.14, false, -0.95, -stride + 0.15 + cast * 1.05);
+    const tip = bendArm(0.5, 0.95, -0.14, false, -0.95 * (1 - raiseR), rightArm);
     this.tip.position.set(tip.x, tip.y - 0.12, tip.z - 0.22);
+
+    if (!this.figure) return;
+    this.figure.position.y = hip;
+    this.figure.rotation.x = pitch;
+    this.figure.rotation.y = -flick.swing * 0.22;
+    this.figure.rotation.z = roll;
   }
 }
 
-type ArmBind = {
+type LimbBind = {
   attr: THREE.BufferAttribute;
   base: Float32Array;
   side: Uint8Array;
   weight: Float32Array;
+  kind: 'arm' | 'leg';
 };
+
+/** Cock the wand back, then snap it forward. `cast` falls from 1 to 0. */
+function wandFlourish(cast: number): { swing: number; raise: number } {
+  if (cast <= 0) return { swing: 0, raise: 0 };
+  if (cast > 0.72) {
+    const t = (cast - 0.72) / 0.28;
+    return { swing: -0.7 * t, raise: 0.3 * t };
+  }
+  const thrust = Math.sin(((0.72 - cast) / 0.72) * Math.PI);
+  return { swing: 1.35 * thrust, raise: 0.75 * thrust };
+}
 
 /** Drop an A-pose arm to the side (Z), then swing it forward and back (X). */
 function bendArm(x: number, y: number, z: number, left: boolean, drop: number, swing: number): { x: number; y: number; z: number } {
@@ -285,4 +370,14 @@ function bendArm(x: number, y: number, z: number, left: boolean, drop: number, s
   const cs = Math.cos(swing);
   const ss = Math.sin(swing);
   return { x: x1 + px, y: y1 * cs - dz * ss + py, z: y1 * ss + dz * cs };
+}
+
+/** Swing a trouser leg around the hip. Positive swing reaches forward (−Z). */
+function bendLeg(x: number, y: number, z: number, left: boolean, swing: number): { x: number; y: number; z: number } {
+  const py = 0.9;
+  const dy = y - py;
+  const cs = Math.cos(swing);
+  const ss = Math.sin(swing);
+  const out = (left ? -1 : 1) * Math.abs(swing) * 0.05;
+  return { x: x + out, y: dy * cs - z * ss + py, z: dy * ss + z * cs };
 }

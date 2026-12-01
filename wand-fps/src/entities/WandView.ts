@@ -176,19 +176,25 @@ export class WandView {
   }
 
   update(dt: number, time: number, mouseDX: number, mouseDY: number, bobPhase: number, speed: number, shielding: boolean, charge: number): void {
-    this.recoil = Math.max(0, this.recoil - dt * 6);
+    this.recoil = Math.max(0, this.recoil - dt * 2.8);
     this.swayX += (-mouseDX * 0.0006 - this.swayX) * Math.min(1, dt * 10);
     this.swayY += (mouseDY * 0.0006 - this.swayY) * Math.min(1, dt * 10);
     const bob = Math.min(speed / 6, 1.4);
     const r = this.recoil;
-    const kick = Math.sin(r * Math.PI) * (r > 0 ? 1 : 0);
+    const cock = r > 0.72 ? (r - 0.72) / 0.28 : 0;
+    const snap = r > 0 && r <= 0.72 ? Math.sin(((0.72 - r) / 0.72) * Math.PI) : 0;
+    const wave = r > 0.02 ? 0 : Math.sin(time * 2.4) * 0.05;
     this.shieldBlend += ((shielding ? 1 : 0) - this.shieldBlend) * Math.min(1, dt * 12);
     this.pivot.position.set(
-      this.swayX + Math.sin(bobPhase) * 0.012 * bob - this.shieldBlend * 0.12,
-      this.swayY + Math.abs(Math.cos(bobPhase)) * 0.012 * bob + Math.sin(time * 1.6) * 0.003 + this.shieldBlend * 0.05,
-      kick * 0.06,
+      this.swayX + Math.sin(bobPhase) * 0.012 * bob - this.shieldBlend * 0.12 + snap * 0.02,
+      this.swayY + Math.abs(Math.cos(bobPhase)) * 0.012 * bob + Math.sin(time * 1.6) * 0.003 + this.shieldBlend * 0.05 + snap * 0.03,
+      -cock * 0.05 + snap * 0.09,
     );
-    this.pivot.rotation.set(kick * 0.35 + this.shieldBlend * 0.5, this.shieldBlend * 0.4, this.swayX * 2 - this.shieldBlend * 0.3);
+    this.pivot.rotation.set(
+      -cock * 0.55 + snap * 0.95 + this.shieldBlend * 0.5,
+      snap * 0.45 + this.shieldBlend * 0.4,
+      this.swayX * 2 - this.shieldBlend * 0.3 + wave + snap * 0.35,
+    );
     const pulse = 0.012 + Math.sin(time * 6) * 0.002 + charge * 0.008;
     this.glow.scale.setScalar(pulse);
 
