@@ -18,7 +18,6 @@ import {
   isWalkable,
 } from './terrain';
 import * as TX from './textures';
-import { loadHogwarts } from './Hogwarts';
 
 export interface BoxCollider {
   minX: number;
@@ -520,12 +519,6 @@ export class World {
   }
 
   private buildCastle(): void {
-    // The block castle is replaced by the Sketchfab Hogwarts set. The old
-    // builder stays below so the wall and tower helpers remain available.
-    void loadHogwarts(this.group).then((names) => {
-      if (import.meta.env.DEV) console.info('[hogwarts]', names.join(', ') || 'none');
-    });
-    return;
     const merlons: THREE.Vector3[] = [];
     const wallH = 9;
     const t = 2.2;
