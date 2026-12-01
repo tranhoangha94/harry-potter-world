@@ -2,10 +2,10 @@ import * as THREE from 'three';
 import { instantiate } from '../assets/Models';
 import { glowTexture, parchmentTexture } from '../world/textures';
 
-/** Giáo sư Dumbledore — quest giver in the courtyard. The GLB is the real model; this block is only the fallback. */
+/** Giáo sư Aurelia Vance — quest giver in the courtyard. The GLB is the real model; this block is only the fallback. */
 export class Npc {
   readonly group = new THREE.Group();
-  readonly name = 'Giáo sư Dumbledore';
+  readonly name = 'Giáo sư Aurelia Vance';
   private head: THREE.Object3D = new THREE.Group();
   private armR: THREE.Object3D = new THREE.Group();
   private t = 0;
