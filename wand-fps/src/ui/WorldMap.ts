@@ -56,7 +56,9 @@ export class WorldMap {
     const p = project(x, z);
     this.you.style.left = `${(p.x / SIZE) * 100}%`;
     this.you.style.top = `${(p.y / SIZE) * 100}%`;
-    this.you.style.transform = `translate(-50%, -50%) rotate(${yaw}rad)`;
+    // Yaw 0 faces north (up). CSS rotate is clockwise, and turning right
+    // decreases yaw, so the arrow uses the opposite sign.
+    this.you.style.transform = `translate(-50%, -50%) rotate(${-yaw}rad)`;
   }
 
   /** Gold pin for the current objective. Pass null to hide it. */
