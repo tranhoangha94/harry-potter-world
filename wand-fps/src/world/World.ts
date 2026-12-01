@@ -68,6 +68,16 @@ export class World {
     stone: new THREE.MeshStandardMaterial({ map: TX.stoneTexture(), color: '#b9b3a8', roughness: 0.92 }),
     darkStone: new THREE.MeshStandardMaterial({ map: TX.stoneTexture(), color: '#77736d', roughness: 0.95 }),
     roof: new THREE.MeshStandardMaterial({ map: TX.roofTexture(), color: '#9aa6c2', roughness: 0.7, metalness: 0.15 }),
+    slate: new THREE.MeshStandardMaterial({ color: '#2a3038', roughness: 0.78, metalness: 0.06 }),
+    glass: new THREE.MeshStandardMaterial({
+      color: '#d5efe6',
+      emissive: '#7ec9b4',
+      emissiveIntensity: 0.45,
+      roughness: 0.12,
+      metalness: 0.04,
+      transparent: true,
+      opacity: 0.72,
+    }),
     window: new THREE.MeshStandardMaterial({ color: '#2a1a08', emissive: '#ffb45a', emissiveIntensity: 1.05 }),
     wood: new THREE.MeshStandardMaterial({ map: TX.woodTexture(), roughness: 0.8 }),
     iron: new THREE.MeshStandardMaterial({ color: '#25262a', roughness: 0.45, metalness: 0.85 }),
@@ -462,11 +472,11 @@ export class World {
     ring.position.set(x, height + 0.45, z);
     ring.castShadow = true;
     this.group.add(ring);
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(radius * 1.25, roofH, 20, 1), this.mat.roof);
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(radius * 1.25, roofH, 12, 1), this.mat.slate);
     roof.position.set(x, height + 0.9 + roofH / 2, z);
     roof.castShadow = true;
     this.group.add(roof);
-    const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 2.2, 6), this.mat.gold);
+    const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 2.2, 6), this.mat.darkStone);
     spire.position.set(x, height + 0.9 + roofH + 1, z);
     this.group.add(spire);
     // lit windows facing all around
@@ -518,6 +528,131 @@ export class World {
     this.group.add(b);
   }
 
+  /** A turret standing on the ground or on a roof. Dark cone, like the reference spires. */
+  private turret(x: number, z: number, radius: number, base: number, height: number, roofH: number): void {
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius * 1.06, height, 10), this.mat.stone);
+    body.position.set(x, base + height / 2, z);
+    body.castShadow = true;
+    body.receiveShadow = true;
+    this.group.add(body);
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(radius * 1.45, roofH, 10), this.mat.slate);
+    roof.position.set(x, base + height + roofH / 2, z);
+    roof.castShadow = true;
+    this.group.add(roof);
+    const finial = new THREE.Mesh(new THREE.ConeGeometry(0.1, 1.3, 6), this.mat.darkStone);
+    finial.position.set(x, base + height + roofH + 0.55, z);
+    this.group.add(finial);
+    this.addCircle({ x, z, r: radius * 1.08, maxY: base + height + roofH });
+  }
+
+  /** Long pale glass roofs in the lower court, one each side of the gate path. */
+  private glassHouse(x: number, z: number): void {
+    const w = 7.2;
+    const d = 15;
+    const h = 2.6;
+    this.stoneBox(x, 0, z, w, h, d);
+    for (const side of [-1, 1]) {
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(w * 0.62, 0.12, d + 0.3), this.mat.glass);
+      slab.position.set(x + side * w * 0.22, h + 1.15, z);
+      slab.rotation.z = -side * 0.42;
+      slab.castShadow = true;
+      this.group.add(slab);
+    }
+    for (let i = -3; i <= 3; i++) {
+      const rib = new THREE.Mesh(new THREE.BoxGeometry(w + 0.2, 0.9, 0.08), this.mat.darkStone);
+      rib.position.set(x, h + 0.7, z + i * 2.1);
+      this.group.add(rib);
+    }
+  }
+
+  /**
+   * Massing taken from the school reference: a spired keep, an east range
+   * joined by a bridge, a north wing, glass houses, and one free-standing spire.
+   * The south gate and the fountain court stay open.
+   */
+  private buildCastleMass(): void {
+    this.glassHouse(-12.4, 26);
+    this.glassHouse(12.4, 26);
+
+    const kh = 15;
+    this.stoneBox(-1, 0, -1, 18, kh, 14);
+    this.turret(-6, -5, 2.5, 0, 18, 10);
+    this.turret(6, -4, 2.1, 0, 16, 8);
+    this.turret(-8, 3, 1.7, 0, 12, 6);
+    this.turret(-3, -4, 1.8, kh, 6, 9);
+    this.turret(2, -2, 1.45, kh, 4, 7);
+    this.turret(-1, 2, 1.2, kh, 3, 5);
+    this.turret(5, 1, 1.15, kh, 5, 6);
+
+    const doorZ = 6.05;
+    const door = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.2, 5.2),
+      new THREE.MeshStandardMaterial({ map: TX.woodTexture(), roughness: 0.8 }),
+    );
+    door.position.set(-1, 2.6, doorZ);
+    this.group.add(door);
+    const rose = new THREE.Mesh(new THREE.CircleGeometry(1.5, 20), this.mat.window);
+    rose.position.set(-1, 11.2, doorZ);
+    this.group.add(rose);
+    const lancet = new THREE.PlaneGeometry(0.7, 2.4);
+    for (const x of [-6.2, -4.2, 1.4, 3.4, 5.4]) {
+      for (const y of [4.2, 8.4]) {
+        const w = new THREE.Mesh(lancet, this.mat.window);
+        w.position.set(x, y, doorZ);
+        this.group.add(w);
+      }
+    }
+    for (let s = 0; s < 3; s++) {
+      this.stoneBox(-1, 0, 7.2 + s * 0.7, 7 - s, 0.45 - s * 0.1, 1.1, false);
+    }
+
+    this.stoneBox(-1, 0, -17, 16, 9, 7);
+    const wing = new THREE.Shape();
+    wing.moveTo(-8.4, 0);
+    wing.lineTo(8.4, 0);
+    wing.lineTo(0, 5.5);
+    wing.closePath();
+    const wingGeo = new THREE.ExtrudeGeometry(wing, { depth: 8, bevelEnabled: false });
+    wingGeo.translate(0, 0, -4);
+    const wingRoof = new THREE.Mesh(wingGeo, this.mat.slate);
+    wingRoof.position.set(-1, 9, -17);
+    wingRoof.castShadow = true;
+    this.group.add(wingRoof);
+
+    this.stoneBox(18, 0, -8, 9, 12, 12);
+    this.turret(20, -13, 2.2, 0, 16, 9);
+    this.turret(16, -3, 1.7, 0, 11, 6);
+    this.turret(21, -7, 1.15, 12, 4, 6);
+    this.stoneBox(12, 8.4, -4, 8, 1.15, 2.8, false);
+    this.stoneBox(12, 0, -4, 1.6, 8.4, 1.6);
+
+    const drum = new THREE.Mesh(new THREE.CylinderGeometry(3.3, 3.6, 8, 16), this.mat.stone);
+    drum.position.set(-21, 4, 8);
+    drum.castShadow = true;
+    drum.receiveShadow = true;
+    this.group.add(drum);
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(3.4, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), this.mat.slate);
+    dome.position.set(-21, 8, 8);
+    dome.castShadow = true;
+    this.group.add(dome);
+    this.addCircle({ x: -21, z: 8, r: 3.7, maxY: 12 });
+
+    this.turret(-25, -18, 1.35, 0, 20, 8);
+
+    this.stoneBox(-22, 5.2, 20, 3.2, 1.1, 18, false);
+    for (const [x, z] of [
+      [-22, 28],
+      [-22, 20],
+      [-22, 13],
+    ] as Array<[number, number]>) {
+      this.stoneBox(x, 0, z, 1.7, 5.2, 1.7);
+      const arch = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.28, 6, 14, Math.PI), this.mat.darkStone);
+      arch.position.set(x, 3.4, z - 2.2);
+      arch.rotation.y = Math.PI / 2;
+      this.group.add(arch);
+    }
+  }
+
   private buildCastle(): void {
     const merlons: THREE.Vector3[] = [];
     const wallH = 9;
@@ -553,79 +688,15 @@ export class World {
     }
     this.group.add(bars);
 
-    // Great Hall
-    const hallW = 36;
-    const hallD = 22;
-    const hallH = 14;
-    const hallZ = -15;
-    this.stoneBox(0, 0, hallZ, hallW, hallH, hallD);
-    // pitched roof (triangular prism)
-    const roofShape = new THREE.Shape();
-    roofShape.moveTo(-hallW / 2 - 0.8, 0);
-    roofShape.lineTo(hallW / 2 + 0.8, 0);
-    roofShape.lineTo(0, 9);
-    roofShape.closePath();
-    const roofGeo = new THREE.ExtrudeGeometry(roofShape, { depth: hallD + 1.6, bevelEnabled: false });
-    roofGeo.translate(0, 0, -(hallD + 1.6) / 2);
-    const roofTex = TX.roofTexture().clone();
-    roofTex.needsUpdate = true;
-    roofTex.repeat.set(0.15, 0.15);
-    const roof = new THREE.Mesh(roofGeo, new THREE.MeshStandardMaterial({ map: roofTex, color: '#9aa6c2', roughness: 0.7, metalness: 0.15 }));
-    // Shape spans X, extruded along Z → ridge runs north-south over the hall.
-    roof.position.set(0, hallH, hallZ);
-    roof.castShadow = true;
-    this.group.add(roof);
-    // tall lancet windows on the hall facade (south face z = -4) and sides
-    const lancet = new THREE.PlaneGeometry(1.6, 6);
-    for (let i = -3; i <= 3; i++) {
-      if (i === 0) continue;
-      const w = new THREE.Mesh(lancet, this.mat.window);
-      w.position.set(i * 4.6, 7.5, hallZ + hallD / 2 + 0.03);
-      this.group.add(w);
-    }
-    for (const side of [-1, 1]) {
-      for (let i = -2; i <= 2; i++) {
-        const w = new THREE.Mesh(lancet, this.mat.window);
-        w.position.set(side * (hallW / 2 + 0.03), 7.5, hallZ + i * 4);
-        w.rotation.y = side * Math.PI / 2;
-        this.group.add(w);
-      }
-    }
-    // rose window
-    const rose = new THREE.Mesh(new THREE.CircleGeometry(2.2, 24), this.mat.window);
-    rose.position.set(0, 11.2, hallZ + hallD / 2 + 0.04);
-    this.group.add(rose);
-    // great door
-    const door = new THREE.Mesh(new THREE.PlaneGeometry(4, 6.5), new THREE.MeshStandardMaterial({ map: TX.woodTexture(), roughness: 0.8 }));
-    door.position.set(0, 3.25, hallZ + hallD / 2 + 0.04);
-    this.group.add(door);
-    const doorArch = new THREE.Mesh(new THREE.TorusGeometry(2.25, 0.35, 8, 20, Math.PI), this.mat.darkStone);
-    doorArch.position.set(0, 6.5, hallZ + hallD / 2 + 0.1);
-    this.group.add(doorArch);
-    // steps
-    for (let s = 0; s < 3; s++) {
-      this.stoneBox(0, 0, hallZ + hallD / 2 + 0.8 + s * 0.6, 9 - s * 1.2, 0.5 - s * 0.15, 1.2, false);
-    }
+    this.buildCastleMass();
 
-    // buttresses
-    for (const side of [-1, 1]) {
-      for (let i = -2; i <= 2; i++) {
-        this.stoneBox(side * (hallW / 2 + 0.6), 0, hallZ + i * 4 + 2, 1.2, 10, 1.2);
-      }
-    }
-
-    // towers
+    // Curtain-wall towers. The gate opening stays between the two southern ones.
     this.tower(-28, -26, 4.6, 20, 11, 3);
     this.tower(28, -26, 4.6, 20, 11, 3);
     this.tower(-28, 40, 4.6, 18, 10, 3);
     this.tower(28, 40, 4.6, 18, 10, 3);
     this.tower(-6.8, 40, 2.9, 13, 6, 2);
     this.tower(6.8, 40, 2.9, 13, 6, 2);
-    this.tower(-16.5, -4, 2.4, 24, 9, 4);
-    this.tower(16.5, -4, 2.4, 24, 9, 4);
-    this.tower(0, -31, 6.2, 38, 16, 6); // the great keep
-    this.tower(-12, -30, 3.2, 28, 10, 4);
-    this.tower(12, -30, 3.2, 28, 10, 4);
 
     // merlons, instanced
     const mGeo = new THREE.BoxGeometry(1.1, 1.1, 2.4);

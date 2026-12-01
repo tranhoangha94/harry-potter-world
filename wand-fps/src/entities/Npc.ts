@@ -100,21 +100,41 @@ export class QuestItem {
   active = true;
   private t = 0;
   constructor(readonly id: string, readonly label: string, pos: THREE.Vector3) {
+    // pos.y is the ground. The page lies on the grass, with a gold column so it reads from a distance.
+    const stain = new THREE.Mesh(
+      new THREE.CircleGeometry(0.7, 18),
+      new THREE.MeshBasicMaterial({ color: '#1a1208', transparent: true, opacity: 0.55, depthWrite: false }),
+    );
+    stain.rotation.x = -Math.PI / 2;
+    stain.position.y = 0.03;
     const letter = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.45, 0.32),
-      new THREE.MeshStandardMaterial({ map: parchmentTexture(), side: THREE.DoubleSide, emissive: '#3a2a10', emissiveIntensity: 0.6 }),
+      new THREE.PlaneGeometry(0.72, 0.5),
+      new THREE.MeshStandardMaterial({
+        map: parchmentTexture(),
+        roughness: 0.85,
+        emissive: '#e8c27a',
+        emissiveIntensity: 0.9,
+        side: THREE.DoubleSide,
+      }),
     );
+    letter.rotation.x = -1.05;
+    letter.position.y = 0.16;
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.08, 0.32, 8, 10, 1, true),
+      new THREE.MeshBasicMaterial({ color: '#ffcf70', transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide }),
+    );
+    beam.position.y = 4.1;
     const glow = new THREE.Sprite(
-      new THREE.SpriteMaterial({ map: glowTexture(), color: new THREE.Color(2.2, 1.8, 0.8), blending: THREE.AdditiveBlending, depthWrite: false }),
+      new THREE.SpriteMaterial({ map: glowTexture(), color: new THREE.Color(2.4, 1.9, 0.7), blending: THREE.AdditiveBlending, depthWrite: false }),
     );
-    glow.scale.setScalar(1.4);
-    this.group.add(letter, glow);
-    this.group.position.copy(pos);
-    this.group.position.y += 1.1;
+    glow.position.y = 1.3;
+    glow.scale.setScalar(2.2);
+    this.group.add(stain, letter, beam, glow);
+    this.group.position.set(pos.x, pos.y, pos.z);
   }
   update(dt: number): void {
     this.t += dt;
-    this.group.rotation.y += dt * 1.5;
-    this.group.children[0].position.y = Math.sin(this.t * 2) * 0.12;
+    this.group.rotation.y += dt * 0.6;
+    this.group.children[1].position.y = 0.16 + Math.sin(this.t * 2) * 0.06;
   }
 }

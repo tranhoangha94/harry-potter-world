@@ -68,7 +68,7 @@ export class Game {
   private castPulse = 0;
   private readonly camGoal = new THREE.Vector3();
   private readonly lookPt = new THREE.Vector3();
-  private readonly npc = new Npc(3.5, 58, Math.PI);
+  private readonly npc = new Npc(0, 46, Math.PI);
   private readonly map = new WorldMap();
   private readonly known = new Set<string>(['stupefy']);
   private mapOpen = false;
@@ -320,6 +320,7 @@ export class Game {
       bark: (s, t, d) => g.hud.subtitle(s, t, d),
       toast: (t, s) => g.hud.toast(t, s),
       spawnItem: (id, label, pos) => {
+        pos.y = g.world.heightAt(pos.x, pos.z);
         const it = new QuestItem(id, label, pos);
         g.items.push(it);
         g.scene.add(it.group);
@@ -1083,56 +1084,41 @@ export class Game {
       this.hud.setTarget(this.lastTarget.stats.name, this.lastTarget.hp / this.lastTarget.maxHp);
     } else this.hud.setTarget(null);
 
-    // quest marker: an arrow on the objective, or on the screen edge pointing at it
+    // Compass around the crosshair. The tip points the way to walk, and the
+    // words name the direction, so it does not depend on a point buried in the hill.
     const mk = this.quest.marker();
     if (mk) {
-      const dist = Math.hypot(mk.x - p.pos.x, mk.z - p.pos.z);
-      this.map.setGoal(mk.x, mk.z);
-      this.screen.copy(mk).project(this.camera);
+      const dx = mk.at.x - p.pos.x;
+      const dz = mk.at.z - p.pos.z;
+      const dist = Math.hypot(dx, dz);
+      this.map.setGoal(mk.at.x, mk.at.z);
+      const ahead = dx * -Math.sin(p.yaw) + dz * -Math.cos(p.yaw);
+      const right = dx * Math.cos(p.yaw) - dz * Math.sin(p.yaw);
+      const angle = Math.atan2(right, ahead);
       const w = this.canvas.clientWidth;
       const h = this.canvas.clientHeight;
-      const behind = this.screen.z > 1;
-      let sx = (this.screen.x * 0.5 + 0.5) * w;
-      let sy = (-this.screen.y * 0.5 + 0.5) * h;
-      if (behind) {
-        sx = w - sx;
-        sy = h - sy;
-      }
-      const cx = w * 0.5;
-      const cy = h * 0.5;
-      const dx = sx - cx;
-      const dy = sy - cy;
-      const padX = 86;
-      const padTop = 78;
-      const padBot = 128;
-      const maxX = cx - padX;
-      const maxUp = cy - padTop;
-      const maxDown = h - padBot - cy;
-      let t = Infinity;
-      if (dx !== 0) t = Math.min(t, maxX / Math.abs(dx));
-      if (dy < 0) t = Math.min(t, maxUp / -dy);
-      else if (dy > 0) t = Math.min(t, maxDown / dy);
-      const onScreen = !behind && t >= 1;
+      const title = mk.label.charAt(0).toUpperCase() + mk.label.slice(1);
       let x: number;
       let y: number;
-      let angle: number;
-      if (onScreen) {
-        x = sx;
-        y = sy - 34;
-        angle = Math.PI;
-      } else if (!Number.isFinite(t)) {
-        x = cx;
-        y = h - padBot;
-        angle = Math.PI;
+      let detail: string;
+      if (dist < 3.2) {
+        x = w * 0.5;
+        y = h * 0.62;
+        detail = 'ngay dưới chân — nhìn xuống';
+        this.hud.setMarker(x, y, Math.PI, title, detail, true);
       } else {
-        x = cx + dx * t;
-        y = cy + dy * t;
-        angle = Math.atan2(dy, dx) + Math.PI / 2;
+        const radius = Math.min(w, h) * 0.22;
+        x = w * 0.5 + Math.sin(angle) * radius;
+        y = h * 0.5 - Math.cos(angle) * radius;
+        const a = Math.abs(angle);
+        const side = angle > 0 ? 'phải' : 'trái';
+        const way = a < 0.4 ? 'phía trước' : a < 1.2 ? `bên ${side}` : a < 2.2 ? `chéo sau, bên ${side}` : 'phía sau';
+        detail = `${Math.round(dist)} m · ${way}`;
+        this.hud.setMarker(x, y, angle, title, detail, true);
       }
-      this.hud.setMarker(x, y, dist, !onScreen, angle, dist > 2.8);
     } else {
       this.map.setGoal(null);
-      this.hud.setMarker(0, 0, 0, false, 0, false);
+      this.hud.setMarker(0, 0, 0, '', '', false);
     }
 
     // enemy bars

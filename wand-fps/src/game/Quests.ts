@@ -45,13 +45,14 @@ interface Stage {
   begin(api: QuestApi): void;
   update(api: QuestApi, dt: number): void;
   objectives(): Array<{ text: string; done: boolean }>;
-  marker(api: QuestApi): THREE.Vector3 | null;
+  marker(api: QuestApi): { at: THREE.Vector3; label: string } | null;
   onKill?(api: QuestApi, e: Enemy): void;
   onTalkNpc?(api: QuestApi): boolean;
   onPickup?(api: QuestApi, id: string): void;
 }
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+const W = (at: THREE.Vector3, label: string) => ({ at, label });
 
 const CLUES = [
   { id: 'clue-page', label: 'trang nhật ký rách', x: 16, z: 90 },
@@ -135,7 +136,7 @@ export class QuestLine {
     return this.stage.onTalkNpc?.(this.api) ?? false;
   }
 
-  marker(): THREE.Vector3 | null {
+  marker(): { at: THREE.Vector3; label: string } | null {
     return this.stage.marker(this.api);
   }
 
@@ -174,12 +175,12 @@ export class QuestLine {
         }
       },
       objectives: () => [
-        { text: `Nói chuyện với ${PROF} ở bìa rừng`, done: talked },
+        { text: `Nói chuyện với ${PROF} trước cổng trường`, done: talked },
         { text: `Tìm dấu vết của Hội Tro Tàn (${found.size}/3)`, done: found.size >= 3 },
         { text: 'Hạ Corvin — Kẻ Rình', done: corvinDead },
       ],
       marker(api) {
-        if (!talked) return api.npcPos.clone().setY(2.4);
+        if (!talked) return W(api.npcPos.clone().setY(2.4), PROF);
         if (!corvin) {
           let best: (typeof CLUES)[number] | null = null;
           let bd = Infinity;
@@ -191,9 +192,9 @@ export class QuestLine {
               best = c;
             }
           }
-          return best ? V(best.x, 1.6, best.z) : V(-14, 2, 96);
+          return best ? W(V(best.x, 2, best.z), best.label) : W(V(-14, 2, 96), 'Corvin — Kẻ Rình');
         }
-        return corvinDead ? null : V(-14, 2, 96);
+        return corvinDead ? null : W(V(-14, 2, 96), 'Corvin — Kẻ Rình');
       },
       onTalkNpc(api) {
         if (talked) return true;
@@ -281,7 +282,7 @@ export class QuestLine {
         { text: 'Hạ Mẹ Ổ Nhện', done: motherDead },
         { text: `Giải cứu ${MAI}`, done: rescuedMai },
       ],
-      marker: () => (rescuedMai ? null : V(CLEARING.x, 2, CLEARING.z)),
+      marker: () => (rescuedMai ? null : W(V(CLEARING.x, 2, CLEARING.z), MAI)),
       onKill(api, e) {
         if (e.tag === 'ch2') kills2++;
         if (e.tag === 'ch2boss') {
@@ -349,9 +350,9 @@ export class QuestLine {
               best = n;
             }
           });
-          return V(best.x, 2, best.z);
+          return W(V(best.x, 2, best.z), 'Ổ nhện');
         }
-        return hunterDead ? null : V(FOREST.x + 18, 2.4, FOREST.z + 8);
+        return hunterDead ? null : W(V(FOREST.x + 18, 2.4, FOREST.z + 8), 'Thợ Săn Rừng');
       },
       onKill(api, e) {
         if (!e.tag.startsWith('nest')) return;
@@ -429,7 +430,7 @@ export class QuestLine {
         { text: 'Hạ Kẻ Giữ Hồ', done: lakeBoss },
         { text: `Giải cứu ${DANG}`, done: rescuedDang },
       ],
-      marker: () => (rescuedDang ? null : V(64, 2, 36)),
+      marker: () => (rescuedDang ? null : W(V(64, 2, 36), DANG)),
       onKill(_api, e) {
         if (e.tag === 'ch4boss') lakeBoss = true;
       },
@@ -497,7 +498,7 @@ export class QuestLine {
         { text: 'Đánh bại Mordrake', done: mordrakeDead },
         { text: `Giải cứu ${HA}`, done: mordrakeDead },
       ],
-      marker: () => (mordrakeDead ? null : V(GRAVEYARD.x, 3, GRAVEYARD.z)),
+      marker: () => (mordrakeDead ? null : W(V(GRAVEYARD.x, 3, GRAVEYARD.z), 'Mordrake — Kẻ Gọi Hồn')),
       onKill(api, e) {
         if (e.tag === 'ch5') kills5++;
         if (e.tag !== 'boss') return;
@@ -559,19 +560,22 @@ export class QuestLine {
       marker(api) {
         if (priest && !priestDead) {
           const last = OBELISK_SITES[OBELISK_SITES.length - 1];
-          return V(last.x, 3, last.z);
+          return W(V(last.x, 3, last.z), 'Tư Tế Hội Tro Tàn');
         }
-        let best: THREE.Vector3 | null = null;
+        let bestI = -1;
         let bd = Infinity;
-        OBELISK_SITES.forEach((o, i) => {
-          if (self.destroyedObelisks.has(i)) return;
+        for (let i = 0; i < OBELISK_SITES.length; i++) {
+          if (self.destroyedObelisks.has(i)) continue;
+          const o = OBELISK_SITES[i];
           const d = Math.hypot(api.playerPos.x - o.x, api.playerPos.z - o.z);
           if (d < bd) {
             bd = d;
-            best = V(o.x, 7, o.z);
+            bestI = i;
           }
-        });
-        return best;
+        }
+        if (bestI < 0) return null;
+        const site = OBELISK_SITES[bestI];
+        return W(V(site.x, 7, site.z), site.name);
       },
       onKill(api, e) {
         if (e.tag === 'ch6boss') {
@@ -673,7 +677,7 @@ export class QuestLine {
         { text: `Giữ sân (${Math.min(kills7, need7)}/${need7})`, done: kills7 >= need7 },
         { text: 'Đánh bại Chúa tể Hắc ám', done: lordDead },
       ],
-      marker: () => (entered ? null : V(0, 3, 30)),
+      marker: () => (entered ? null : W(V(0, 3, 30), 'Cổng trường')),
       onKill(api, e) {
         if (e.tag === 'siege') kills7++;
         if (e.tag !== 'darklord') return;

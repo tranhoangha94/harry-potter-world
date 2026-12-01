@@ -57,6 +57,7 @@ export class Hud {
   private readonly toasts = el('#toasts');
   private readonly marker = el('#marker');
   private readonly markerArrow = el('#marker .arrow');
+  private readonly markerTitle = el('#marker-title');
   private readonly markerDist = el('#marker-dist');
   private readonly floaters = el('#floaters');
   private readonly hitmarker = el('#hitmarker');
@@ -188,19 +189,21 @@ export class Hud {
     setTimeout(() => d.remove(), 3300);
   }
 
-  /** `angle` is radians, clockwise from up, matching a CSS triangle that points up. */
-  setMarker(x: number, y: number, dist: number, edge: boolean, angle: number, visible: boolean): void {
+  /**
+   * `angle` is radians, clockwise from up. The arrow sits on a ring around the
+   * crosshair and its tip points the way to walk. `detail` says the direction in words.
+   */
+  setMarker(x: number, y: number, angle: number, title: string, detail: string, visible: boolean): void {
     if (!visible) {
       this.marker.classList.add('hidden');
       return;
     }
     this.marker.classList.remove('hidden');
-    this.marker.classList.toggle('edge', edge);
     this.marker.style.left = `${x}px`;
     this.marker.style.top = `${y}px`;
     this.markerArrow.style.transform = `rotate(${angle}rad)`;
-    const t = `${Math.round(dist)} m`;
-    if (this.markerDist.textContent !== t) this.markerDist.textContent = t;
+    if (this.markerTitle.textContent !== title) this.markerTitle.textContent = title;
+    if (this.markerDist.textContent !== detail) this.markerDist.textContent = detail;
   }
 
   damageNumber(x: number, y: number, text: string, cls = ''): void {

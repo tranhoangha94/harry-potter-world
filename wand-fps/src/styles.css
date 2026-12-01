@@ -560,36 +560,41 @@ kbd {
   }
 }
 
-/* quest marker — a gold arrow that points at the current objective */
+/* quest marker — a gold arrow on a ring around the crosshair.
+   The tip points the way to walk; the words name the place. */
 #marker {
   position: absolute;
   z-index: 5;
   transform: translate(-50%, -50%);
   display: grid;
   justify-items: center;
-  gap: 2px;
+  gap: 1px;
   pointer-events: none;
+  text-align: center;
 }
 #marker .arrow {
-  width: 0;
-  height: 0;
-  border-left: 11px solid transparent;
-  border-right: 11px solid transparent;
-  border-bottom: 20px solid var(--gold);
-  filter: drop-shadow(0 1px 1px #000) drop-shadow(0 0 8px var(--gold));
+  font-size: 30px;
+  line-height: 1;
+  color: var(--gold);
+  text-shadow: 0 0 10px var(--gold), 0 1px 2px #000;
 }
-#marker.edge .arrow {
-  border-left-width: 15px;
-  border-right-width: 15px;
-  border-bottom-width: 28px;
+#marker-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #ffe7a8;
+  text-shadow: 0 1px 2px #000, 0 0 6px #000;
+  background: rgba(8, 9, 15, 0.72);
+  padding: 2px 8px;
+  border-radius: 8px;
+  white-space: nowrap;
 }
-#marker span {
+#marker-dist {
   font-size: 13px;
   font-weight: 700;
   color: #fff6df;
   text-shadow: 0 1px 2px #000, 0 0 6px #000;
   background: rgba(8, 9, 15, 0.62);
-  padding: 1px 6px;
+  padding: 1px 8px;
   border-radius: 8px;
   white-space: nowrap;
 }
@@ -865,8 +870,8 @@ button.primary:focus-visible {
 #world-map.map-mini {
   right: 16px;
   top: 16px;
-  width: 168px;
-  height: 168px;
+  width: 220px;
+  height: 220px;
 }
 #world-map.map-open {
   left: 50%;
@@ -921,12 +926,16 @@ button.primary:focus-visible {
 }
 .map-hint {
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 6px;
+  top: 8px;
+  right: 8px;
+  left: auto;
   text-align: center;
   font-size: 11px;
-  color: #5c3b1e;
+  color: #3a2814;
+  background: rgba(255, 250, 236, 0.92);
+  border: 1px solid #6b4a28;
+  border-radius: 6px;
+  padding: 1px 6px;
 }
 .map-hint kbd {
   font-family: var(--sans);

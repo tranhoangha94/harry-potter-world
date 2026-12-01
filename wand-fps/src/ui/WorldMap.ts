@@ -32,6 +32,7 @@ export class WorldMap {
     this.you = you;
     this.goal = goal;
     this.draw();
+    document.fonts?.ready.then(() => this.draw());
   }
 
   get isOpen(): boolean {
@@ -73,38 +74,71 @@ export class WorldMap {
   private draw(): void {
     const ctx = this.canvas.getContext('2d');
     if (!ctx) return;
+    const s = SIZE / (WORLD_RADIUS * 2);
     ctx.clearRect(0, 0, SIZE, SIZE);
-    ctx.fillStyle = '#e6d3ae';
+    ctx.fillStyle = '#efe2c4';
     ctx.fillRect(0, 0, SIZE, SIZE);
-    ctx.strokeStyle = '#6b4a28';
-    ctx.lineWidth = 8;
-    ctx.strokeRect(4, 4, SIZE - 8, SIZE - 8);
 
-    const blob = (x: number, z: number, r: number, fill: string) => {
+    const valley = () => {
+      ctx.beginPath();
+      ctx.arc(SIZE / 2, SIZE / 2, WORLD_RADIUS * s - 10, 0, Math.PI * 2);
+    };
+    valley();
+    ctx.fillStyle = '#d9c48a';
+    ctx.fill();
+    ctx.save();
+    valley();
+    ctx.clip();
+
+    const disk = (x: number, z: number, r: number, fill: string, stroke: string) => {
       const p = project(x, z);
       ctx.beginPath();
+      ctx.ellipse(p.x, p.y, r * s, r * s, 0, 0, Math.PI * 2);
       ctx.fillStyle = fill;
-      ctx.ellipse(p.x, p.y, (r / (WORLD_RADIUS * 2)) * SIZE, (r / (WORLD_RADIUS * 2)) * SIZE, 0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = stroke;
+      ctx.stroke();
     };
 
-    blob(LAKE.x, LAKE.z, LAKE.r, '#7ea4b8');
-    blob(NORTH_LOCH.x, NORTH_LOCH.z, NORTH_LOCH.r, '#6d8ea3');
-    blob(FOREST.x, FOREST.z, FOREST.r, '#7d9a62');
-    blob(FOREST_EDGE.x, FOREST_EDGE.z, FOREST_EDGE.r, '#c4a15a');
-    blob(GRAVEYARD.x, GRAVEYARD.z, GRAVEYARD.r, '#8d8a78');
-    blob(CLEARING.x, CLEARING.z, CLEARING.r, '#d7c48a');
+    disk(FOREST.x, FOREST.z, FOREST.r, '#1f7a3a', '#0d3d1c');
+    disk(CLEARING.x, CLEARING.z, CLEARING.r, '#e7d48a', '#1f7a3a');
+    disk(FOREST_EDGE.x, FOREST_EDGE.z, FOREST_EDGE.r * 0.72, '#c6a24a', '#6a4a16');
+    disk(LAKE.x, LAKE.z, LAKE.r, '#1d7ec4', '#083050');
+    disk(NORTH_LOCH.x, NORTH_LOCH.z, NORTH_LOCH.r, '#1a6ea8', '#083050');
+    disk(GRAVEYARD.x, GRAVEYARD.z, GRAVEYARD.r, '#6e6878', '#2a2630');
 
-    const rect = project(CASTLE_RECT.minX, CASTLE_RECT.minZ);
-    const rect2 = project(CASTLE_RECT.maxX, CASTLE_RECT.maxZ);
-    ctx.fillStyle = '#c8b49a';
-    ctx.fillRect(rect.x, rect.y, rect2.x - rect.x, rect2.y - rect.y);
-    ctx.strokeStyle = '#4e463c';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(rect.x, rect.y, rect2.x - rect.x, rect2.y - rect.y);
+    const gate = project(0, CASTLE_RECT.maxZ);
+    const woods = project(FOREST.x, FOREST.z - FOREST.r + 8);
+    ctx.strokeStyle = '#f6ecd2';
+    ctx.lineWidth = 10;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(gate.x, gate.y);
+    ctx.lineTo(woods.x, woods.y);
+    ctx.stroke();
 
-    ctx.strokeStyle = '#8a6240';
-    ctx.lineWidth = 3;
+    const a = project(CASTLE_RECT.minX, CASTLE_RECT.minZ);
+    const b = project(CASTLE_RECT.maxX, CASTLE_RECT.maxZ);
+    ctx.fillStyle = '#5c564c';
+    ctx.fillRect(a.x, a.y, b.x - a.x, b.y - a.y);
+    ctx.strokeStyle = '#14110e';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
+    ctx.fillStyle = '#14110e';
+    const merlon = 8;
+    for (let x = a.x; x < b.x - 2; x += merlon * 2) ctx.fillRect(x, a.y - 5, merlon, 6);
+    for (const [x, y] of [
+      [a.x, a.y],
+      [b.x, a.y],
+      [a.x, b.y],
+      [b.x, b.y],
+    ] as Array<[number, number]>) {
+      ctx.fillRect(x - 7, y - 7, 14, 14);
+    }
+
+    ctx.strokeStyle = '#8a5a28';
+    ctx.lineWidth = 4;
     ctx.lineCap = 'round';
     for (const path of PATHS) {
       ctx.beginPath();
@@ -116,34 +150,72 @@ export class WorldMap {
       ctx.stroke();
     }
 
-    ctx.fillStyle = '#3a2a55';
+    ctx.fillStyle = '#2a1248';
     for (const o of OBELISK_SITES) {
       const p = project(o.x, o.z);
-      ctx.fillRect(p.x - 3, p.y - 7, 6, 14);
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y - 9);
+      ctx.lineTo(p.x + 5, p.y);
+      ctx.lineTo(p.x, p.y + 9);
+      ctx.lineTo(p.x - 5, p.y);
+      ctx.closePath();
+      ctx.fill();
     }
 
-    const label = (text: string, x: number, z: number) => {
+    ctx.restore();
+    valley();
+    ctx.lineWidth = 8;
+    ctx.strokeStyle = '#3a2814';
+    ctx.stroke();
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = '#6b4a28';
+    ctx.strokeRect(6, 6, SIZE - 12, SIZE - 12);
+
+    const tag = (text: string, x: number, z: number, ink: string) => {
       const p = project(x, z);
-      ctx.font = '600 18px "Cormorant Garamond", serif';
+      ctx.font = '700 22px "Be Vietnam Pro", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = 'rgba(230, 211, 174, 0.9)';
-      ctx.strokeText(text, p.x, p.y);
-      ctx.fillStyle = '#3d2914';
-      ctx.fillText(text, p.x, p.y);
+      const w = ctx.measureText(text).width + 18;
+      const h = 30;
+      roundRect(ctx, p.x - w / 2, p.y - h / 2, w, h, 7);
+      ctx.fillStyle = 'rgba(255, 250, 236, 0.94)';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = ink;
+      ctx.stroke();
+      ctx.fillStyle = ink;
+      ctx.fillText(text, p.x, p.y + 1);
     };
 
-    label('Lâu đài · 7', 0, 4);
-    label('Bìa rừng · 1', -28, 78);
-    label('Rừng · 2–3', 24, 128);
-    label('Hồ · 4', LAKE.x, LAKE.z);
-    label('Nghĩa địa · 5', GRAVEYARD.x, GRAVEYARD.z - 6);
-    label('Vực', NORTH_LOCH.x, NORTH_LOCH.z);
-    ctx.font = '600 16px "Be Vietnam Pro", sans-serif';
-    ctx.fillStyle = '#5c3b1e';
-    ctx.fillText('BẮC', SIZE / 2, 28);
+    tag('Lâu đài', 0, 2, '#14110e');
+    tag('Rừng', FOREST.x, FOREST.z - 16, '#0d3d1c');
+    tag('Hồ', LAKE.x, LAKE.z, '#083050');
+    tag('Hồ bắc', NORTH_LOCH.x, NORTH_LOCH.z, '#083050');
+    tag('Nghĩa địa', GRAVEYARD.x, GRAVEYARD.z, '#2a2630');
+    tag('Cổng', 0, 62, '#6a4a16');
+
+    ctx.font = '700 18px "Be Vietnam Pro", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#3a2814';
+    ctx.fillText('BẮC', SIZE / 2, 36);
+    ctx.beginPath();
+    ctx.moveTo(SIZE / 2, 46);
+    ctx.lineTo(SIZE / 2 - 6, 58);
+    ctx.lineTo(SIZE / 2 + 6, 58);
+    ctx.closePath();
+    ctx.fill();
   }
+}
+
+function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
 }
 
 function project(x: number, z: number): { x: number; y: number } {

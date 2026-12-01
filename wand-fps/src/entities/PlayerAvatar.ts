@@ -12,6 +12,8 @@ import type { PlayerController } from './PlayerController';
 export class PlayerAvatar {
   readonly group = new THREE.Group();
   readonly tip = new THREE.Object3D();
+  private figure: THREE.Object3D | null = null;
+  private readonly armBinds: ArmBind[] = [];
   private readonly body = new THREE.Group();
   private readonly head = new THREE.Group();
   private readonly armL = new THREE.Group();
@@ -143,8 +145,12 @@ export class PlayerAvatar {
     this.shield.visible = false;
 
     const model = instantiate('player');
-    if (model) this.group.add(model.root);
-    else this.group.add(this.body, this.legL, this.legR);
+    if (model) {
+      this.figure = model.root;
+      this.group.add(model.root);
+      this.bindArms(model.root);
+      model.root.add(this.tip);
+    } else this.group.add(this.body, this.legL, this.legR);
     this.group.add(this.shield);
     this.group.traverse((o) => {
       const m = o as THREE.Mesh;
@@ -171,6 +177,12 @@ export class PlayerAvatar {
     this.legR.rotation.x = 0;
     this.body.position.y = Math.sin(time * 1.3) * 0.015;
     this.shield.visible = false;
+    this.swingArms(Math.sin(time * 1.6) * 0.08, 0);
+    if (this.figure) {
+      this.figure.position.y = Math.sin(time * 1.3) * 0.015;
+      this.figure.rotation.x = 0;
+      this.figure.rotation.z = 0;
+    }
   }
 
   update(player: PlayerController, dt: number, speed: number, shielding: boolean, cast: number): void {
@@ -188,6 +200,89 @@ export class PlayerAvatar {
     this.head.rotation.y = Math.sin(player.bobPhase) * 0.05 * gait;
     this.head.rotation.x = -player.pitch * 0.25;
     this.shield.visible = shielding;
+    const stride = swing * 0.62 * gait + Math.sin(player.bobPhase * 0.35) * 0.05;
+    this.swingArms(stride, cast + (shielding ? 0.25 : 0));
+    if (this.figure) {
+      this.figure.position.y = player.onGround ? Math.abs(swing) * 0.045 * gait : 0;
+      this.figure.rotation.x = player.onGround ? -0.08 * gait : 0.1;
+      this.figure.rotation.z = swing * 0.05 * gait;
+    }
     void dt;
   }
+
+  /**
+   * The imported figure is one solid mesh in an A-pose, with no arm bones.
+   * Vertices out past the shoulders are the arms: drop them to the sides, then
+   * swing them opposite each other while walking.
+   */
+  private bindArms(root: THREE.Object3D): void {
+    const box = new THREE.Box3();
+    root.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.geometry = mesh.geometry.clone();
+      const attr = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+      box.setFromBufferAttribute(attr);
+      if (Math.max(Math.abs(box.min.x), box.max.x) < 0.45) return;
+      const base = new Float32Array(attr.array);
+      const side = new Uint8Array(attr.count);
+      const weight = new Float32Array(attr.count);
+      for (let i = 0; i < attr.count; i++) {
+        const x = base[i * 3];
+        const y = base[i * 3 + 1];
+        const ax = Math.abs(x);
+        if (y < 0.82 || ax < 0.16) continue;
+        const t = Math.min(1, (ax - 0.16) / 0.2);
+        weight[i] = t * t * (3 - 2 * t);
+        side[i] = x < 0 ? 1 : 2;
+      }
+      this.armBinds.push({ attr, base, side, weight });
+    });
+  }
+
+  private swingArms(stride: number, cast: number): void {
+    if (this.armBinds.length === 0) return;
+    for (const bind of this.armBinds) {
+      const { attr, base, side, weight } = bind;
+      for (let i = 0; i < side.length; i++) {
+        const s = side[i];
+        const w = weight[i];
+        const o = i * 3;
+        if (!s || w === 0) {
+          attr.setXYZ(i, base[o], base[o + 1], base[o + 2]);
+          continue;
+        }
+        const left = s === 1;
+        const swing = (left ? stride : -stride + 0.15 + cast * 1.05) * w;
+        const p = bendArm(base[o], base[o + 1], base[o + 2], left, (left ? 0.95 : -0.95) * w, swing);
+        attr.setXYZ(i, p.x, p.y, p.z);
+      }
+      attr.needsUpdate = true;
+    }
+    const tip = bendArm(0.5, 0.95, -0.14, false, -0.95, -stride + 0.15 + cast * 1.05);
+    this.tip.position.set(tip.x, tip.y - 0.12, tip.z - 0.22);
+  }
+}
+
+type ArmBind = {
+  attr: THREE.BufferAttribute;
+  base: Float32Array;
+  side: Uint8Array;
+  weight: Float32Array;
+};
+
+/** Drop an A-pose arm to the side (Z), then swing it forward and back (X). */
+function bendArm(x: number, y: number, z: number, left: boolean, drop: number, swing: number): { x: number; y: number; z: number } {
+  const px = left ? -0.2 : 0.2;
+  const py = 1.28;
+  let dx = x - px;
+  let dy = y - py;
+  const dz = z;
+  const cd = Math.cos(drop);
+  const sd = Math.sin(drop);
+  const x1 = dx * cd - dy * sd;
+  const y1 = dx * sd + dy * cd;
+  const cs = Math.cos(swing);
+  const ss = Math.sin(swing);
+  return { x: x1 + px, y: y1 * cs - dz * ss + py, z: y1 * ss + dz * cs };
 }
