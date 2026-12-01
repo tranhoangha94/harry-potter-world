@@ -33,6 +33,7 @@ export interface SlotState {
   cdFrac: number;
   cdLeft: number;
   usable: boolean;
+  locked?: boolean;
 }
 
 export class Hud {
@@ -55,6 +56,7 @@ export class Hud {
   private readonly subtitleEl = el('#subtitle');
   private readonly toasts = el('#toasts');
   private readonly marker = el('#marker');
+  private readonly markerArrow = el('#marker .arrow');
   private readonly markerDist = el('#marker-dist');
   private readonly floaters = el('#floaters');
   private readonly hitmarker = el('#hitmarker');
@@ -105,8 +107,9 @@ export class Hud {
     states.forEach((s, i) => {
       const slot = this.slots[i];
       if (!slot) return;
-      slot.classList.toggle('selected', i === selected);
+      slot.classList.toggle('selected', i === selected && !s.locked);
       slot.classList.toggle('nomana', !s.usable);
+      slot.classList.toggle('locked', !!s.locked);
       (slot.querySelector('.cd') as HTMLElement).style.setProperty('--p', `${Math.round(s.cdFrac * 100)}%`);
       const txt = s.cdLeft > 0.05 ? (s.cdLeft >= 1 ? Math.ceil(s.cdLeft).toString() : s.cdLeft.toFixed(1)) : '';
       const ct = slot.querySelector('.cdtext') as HTMLElement;
@@ -185,7 +188,8 @@ export class Hud {
     setTimeout(() => d.remove(), 3300);
   }
 
-  setMarker(x: number, y: number, dist: number, edge: boolean, visible: boolean): void {
+  /** `angle` is radians, clockwise from up, matching a CSS triangle that points up. */
+  setMarker(x: number, y: number, dist: number, edge: boolean, angle: number, visible: boolean): void {
     if (!visible) {
       this.marker.classList.add('hidden');
       return;
@@ -194,6 +198,7 @@ export class Hud {
     this.marker.classList.toggle('edge', edge);
     this.marker.style.left = `${x}px`;
     this.marker.style.top = `${y}px`;
+    this.markerArrow.style.transform = `rotate(${angle}rad)`;
     const t = `${Math.round(dist)} m`;
     if (this.markerDist.textContent !== t) this.markerDist.textContent = t;
   }
@@ -269,5 +274,10 @@ export class Hud {
 
   setVisible(v: boolean): void {
     this.root.classList.toggle('hidden', !v);
+  }
+
+  setName(name: string): void {
+    const el = document.querySelector('#player-name-hud');
+    if (el) el.textContent = name;
   }
 }

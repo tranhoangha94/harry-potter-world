@@ -11,6 +11,10 @@ export const LAKE = { x: 100, z: 5, r: 44 };
 export const GRAVEYARD = { x: -95, z: 15, r: 28, h: 1.2 };
 export const FOREST = { x: 8, z: 110, r: 58 };
 export const CLEARING = { x: 0, z: 104, r: 13 };
+/** Opening ground: the south road where the woods meet the causeway. */
+export const FOREST_EDGE = { x: 0, z: 74, r: 22 };
+/** Dark water under the north face of the crag. */
+export const NORTH_LOCH = { x: 0, z: -78, r: 26 };
 
 export const OBELISK_SITES = [
   { x: 58, z: 88, name: 'Cột đá phía Đông' },
@@ -98,6 +102,25 @@ export function heightAt(x: number, z: number): number {
   const castleBlend = smoothstep(0, 18, rectDistance(x, z, CASTLE_RECT));
   h *= castleBlend;
 
+  // Landward slope. The school stands on a crag, the way Dunvegan sits on a
+  // basalt point with woods rising behind the gate. The causeway climbs from
+  // the south gate into that wooded rise — the forest edge is the high ground.
+  const south = z - CASTLE_RECT.maxZ;
+  if (south > 4 && south < 100) {
+    const climb = smoothstep(4, 34, south) * 5.2;
+    const side = 1 - smoothstep(34, 70, Math.abs(x));
+    const hold = smoothstep(4, 28, south);
+    h = h * (1 - side * hold * 0.7) + climb * side;
+  }
+
+  // North face breaks into a loch. Water on the far side, trees on this one.
+  const north = -42 - z;
+  if (north > 0) {
+    const drop = smoothstep(0, 14, north) * 11;
+    const side = 1 - smoothstep(28, 62, Math.abs(x));
+    h -= drop * side;
+  }
+
   // Graveyard terrace.
   const gd = Math.hypot(x - GRAVEYARD.x, z - GRAVEYARD.z);
   const gBlend = smoothstep(GRAVEYARD.r - 2, GRAVEYARD.r + 14, gd);
@@ -122,6 +145,11 @@ export function heightAt(x: number, z: number): number {
   const pd = distToPaths(x, z);
   if (pd < 4 && castleBlend > 0) h -= (1 - pd / 4) * 0.15;
   return h;
+}
+
+/** School grounds, including the gate lawn. Inferi are not allowed in here. */
+export function inSchool(x: number, z: number): boolean {
+  return x >= CASTLE_RECT.minX - 8 && x <= CASTLE_RECT.maxX + 8 && z >= CASTLE_RECT.minZ - 8 && z <= CASTLE_RECT.maxZ + 10;
 }
 
 /** Can a ground creature stand here? Blocks deep water. */

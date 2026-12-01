@@ -454,6 +454,10 @@ kbd {
 .slot.nomana svg {
   opacity: 0.35;
 }
+.slot.locked {
+  filter: grayscale(0.85);
+  opacity: 0.45;
+}
 .slot.small {
   width: 46px;
   height: 46px;
@@ -556,30 +560,38 @@ kbd {
   }
 }
 
-/* quest marker */
+/* quest marker — a gold arrow that points at the current objective */
 #marker {
   position: absolute;
+  z-index: 5;
   transform: translate(-50%, -50%);
   display: grid;
   justify-items: center;
-  gap: 3px;
+  gap: 2px;
+  pointer-events: none;
 }
-#marker .diamond {
-  width: 14px;
-  height: 14px;
-  border: 2px solid var(--gold);
-  background: rgba(217, 180, 90, 0.35);
-  transform: rotate(45deg);
-  box-shadow: 0 0 10px var(--gold);
+#marker .arrow {
+  width: 0;
+  height: 0;
+  border-left: 11px solid transparent;
+  border-right: 11px solid transparent;
+  border-bottom: 20px solid var(--gold);
+  filter: drop-shadow(0 1px 1px #000) drop-shadow(0 0 8px var(--gold));
+}
+#marker.edge .arrow {
+  border-left-width: 15px;
+  border-right-width: 15px;
+  border-bottom-width: 28px;
 }
 #marker span {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--gold);
-  text-shadow: 0 1px 3px #000;
-}
-#marker.edge .diamond {
-  background: var(--gold);
+  font-size: 13px;
+  font-weight: 700;
+  color: #fff6df;
+  text-shadow: 0 1px 2px #000, 0 0 6px #000;
+  background: rgba(8, 9, 15, 0.62);
+  padding: 1px 6px;
+  border-radius: 8px;
+  white-space: nowrap;
 }
 
 /* floating numbers & enemy bars */
@@ -740,6 +752,43 @@ h2.danger {
   color: #9effb8;
   font-weight: 600;
 }
+.name-field {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+.name-field input {
+  text-transform: none;
+  letter-spacing: 0;
+  font-family: var(--serif);
+  font-size: 22px;
+  color: var(--ink);
+  background: rgba(8, 9, 15, 0.55);
+  border: 1px solid var(--panel-edge);
+  padding: 8px 12px;
+  outline: none;
+  width: min(360px, 80vw);
+}
+.name-field input:focus {
+  border-color: var(--gold);
+}
+.name-hint {
+  margin: 0;
+  min-height: 1.2em;
+  font-size: 13px;
+  color: #e7b4a8;
+}
+#player-name-hud {
+  font-family: var(--serif);
+  font-size: 18px;
+  line-height: 1;
+  color: var(--gold);
+  min-height: 18px;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
+}
 .controls-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -795,6 +844,92 @@ button.primary:focus-visible {
 #death-cause {
   color: var(--ink-dim);
   margin: 0;
+}
+
+#world-map {
+  position: absolute;
+  z-index: 6;
+  pointer-events: none;
+  border: 1px solid rgba(90, 62, 28, 0.75);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+  background: #e6d3ae;
+  overflow: hidden;
+}
+#world-map.map-title {
+  right: 4vw;
+  top: 50%;
+  width: min(38vh, 340px);
+  height: min(38vh, 340px);
+  transform: translateY(-50%);
+}
+#world-map.map-mini {
+  right: 16px;
+  top: 16px;
+  width: 168px;
+  height: 168px;
+}
+#world-map.map-open {
+  left: 50%;
+  top: 50%;
+  right: auto;
+  width: min(78vh, 640px);
+  height: min(78vh, 640px);
+  transform: translate(-50%, -50%);
+  z-index: 20;
+  box-shadow: 0 0 0 100vmax rgba(5, 6, 10, 0.55);
+}
+#world-map.hidden {
+  display: none;
+}
+#map-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+#map-you {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-bottom: 14px solid #8c1d1d;
+  filter: drop-shadow(0 0 2px #fff6e4);
+}
+#world-map.map-open #map-you {
+  border-left-width: 9px;
+  border-right-width: 9px;
+  border-bottom-width: 20px;
+}
+#map-goal {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: #e23b2f;
+  border: 2px solid #fff6e4;
+  box-shadow: 0 0 6px #e23b2f;
+}
+#world-map.map-open #map-goal {
+  width: 16px;
+  height: 16px;
+  margin-left: -8px;
+  margin-top: -8px;
+}
+.map-hint {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 6px;
+  text-align: center;
+  font-size: 11px;
+  color: #5c3b1e;
+}
+.map-hint kbd {
+  font-family: var(--sans);
 }
 
 @media (max-width: 760px) {

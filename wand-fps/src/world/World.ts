@@ -5,8 +5,10 @@ import {
   CASTLE_RECT,
   CLEARING,
   FOREST,
+  FOREST_EDGE,
   GRAVEYARD,
   LAKE,
+  NORTH_LOCH,
   OBELISK_SITES,
   WATER_LEVEL,
   PATHS,
@@ -16,6 +18,7 @@ import {
   isWalkable,
 } from './terrain';
 import * as TX from './textures';
+import { loadHogwarts } from './Hogwarts';
 
 export interface BoxCollider {
   minX: number;
@@ -58,6 +61,8 @@ export class World {
   private readonly grassTime = { value: 0 };
   private readonly homes: Array<[number, number]> = [];
   private oakCrownGeo: THREE.BufferGeometry | null = null;
+  /** Inferi may enter the courtyard only after the last chapter breaks the seal. */
+  schoolOpen = false;
   private cottageGlow: THREE.MeshStandardMaterial | null = null;
 
   private readonly mat = {
@@ -355,6 +360,7 @@ export class World {
       if (gd < GRAVEYARD.r + 4) tmp.lerp(new THREE.Color('#545948'), 0.6 * (1 - Math.max(0, gd - GRAVEYARD.r) / 4));
       if (h < 0.2 && Math.hypot(x - LAKE.x, z - LAKE.z) < LAKE.r + 6) tmp.lerp(sand, 0.7);
       if (h > 8) tmp.lerp(rock, Math.min(1, (h - 8) / 10));
+      if (z < -42 && h < 1.5) tmp.lerp(rock, Math.min(1, (1.5 - h) / 6));
       colors.set([tmp.r, tmp.g, tmp.b], i * 3);
     }
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
@@ -514,6 +520,12 @@ export class World {
   }
 
   private buildCastle(): void {
+    // The block castle is replaced by the Sketchfab Hogwarts set. The old
+    // builder stays below so the wall and tower helpers remain available.
+    void loadHogwarts(this.group).then((names) => {
+      if (import.meta.env.DEV) console.info('[hogwarts]', names.join(', ') || 'none');
+    });
+    return;
     const merlons: THREE.Vector3[] = [];
     const wallH = 9;
     const t = 2.2;
@@ -721,6 +733,69 @@ export class World {
       bench.traverse((o) => ((o as THREE.Mesh).castShadow = true));
       this.group.add(bench);
     }
+
+    this.banner(-6.8, 8.5, 43.2, 0, '#4a2060', '#d4a52a');
+    this.banner(6.8, 8.5, 43.2, 0, '#4a2060', '#d4a52a');
+    this.stoneBox(0, 12.2, 40, 16, 1.1, 7.2, false);
+    this.buildApproach();
+    this.buildCrag();
+  }
+
+  /** Stone causeway from the south gate up into the trees, the only easy way onto the crag. */
+  private buildApproach(): void {
+    for (let z = 44; z <= 76; z += 2.4) {
+      const y = heightAt(0, z);
+      this.stoneBox(0, y - 0.2, z, 6.2, 0.26, 2.5, false);
+    }
+    for (let i = 0; i < 16; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const z = 48 + (i % 8) * 3.4;
+      const x = side * (6.2 + (i % 3) * 1.6);
+      const y = heightAt(x, z);
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.55 + (i % 4) * 0.22, 0), this.mat.rock);
+      rock.position.set(x, y + 0.25, z);
+      rock.rotation.set(i, i * 0.7, 0.3);
+      rock.castShadow = true;
+      this.group.add(rock);
+    }
+    for (const x of [-4.4, 4.4]) {
+      const z = FOREST_EDGE.z;
+      const y = heightAt(x, z);
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.4, 2.6, 8), this.mat.darkStone);
+      post.position.set(x, y + 1.3, z);
+      post.castShadow = true;
+      this.group.add(post);
+    }
+    const mist = new THREE.Mesh(
+      new THREE.PlaneGeometry(80, 16),
+      new THREE.MeshBasicMaterial({ color: '#c5d0c8', transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide }),
+    );
+    mist.position.set(0, heightAt(0, 88) + 1.8, 88);
+    this.group.add(mist);
+  }
+
+  /** North face: a loch under the crag, with rock along the lip. */
+  private buildCrag(): void {
+    const loch = new THREE.Mesh(
+      new THREE.CircleGeometry(NORTH_LOCH.r, 36),
+      new THREE.MeshStandardMaterial({ color: '#0a1624', roughness: 0.06, metalness: 0.75, transparent: true, opacity: 0.94 }),
+    );
+    loch.rotation.x = -Math.PI / 2;
+    loch.position.set(NORTH_LOCH.x, WATER_LEVEL + 0.05, NORTH_LOCH.z);
+    loch.receiveShadow = true;
+    this.group.add(loch);
+    for (let i = 0; i < 28; i++) {
+      const x = -22 + (i % 10) * 4.8;
+      const z = -46 - Math.floor(i / 10) * 5.5;
+      const y = heightAt(x, z);
+      const s = 1.3 + (i % 5) * 0.4;
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(s, 0), this.mat.rock);
+      rock.position.set(x, y + s * 0.3, z);
+      rock.rotation.set(i * 0.4, i * 0.8, 0.2);
+      rock.castShadow = true;
+      rock.receiveShadow = true;
+      this.group.add(rock);
+    }
   }
 
   /** Courtyard camphor: crooked trunk, buttress roots, and clumped foliage. */
@@ -795,6 +870,14 @@ export class World {
       }
       if (crowded) continue;
       spots.push([x, z, 0.8 + this.rng() * 0.9]);
+    }
+    // A denser belt on both shoulders of the south road, so the opening reads as a treeline.
+    for (let i = 0; i < 28; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const z = 58 + (i % 14) * 2.6;
+      const x = side * (9 + (i % 5) * 2.2);
+      if (!this.treeAllowed(x, z)) continue;
+      spots.push([x, z, 0.95 + (i % 3) * 0.12]);
     }
     // ring of mountain-side pines
     for (let i = 0; i < 140; i++) {

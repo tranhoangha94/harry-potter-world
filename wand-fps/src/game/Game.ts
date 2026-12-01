@@ -8,6 +8,7 @@ import { Loop } from '../core/Loop';
 import { createRenderer } from '../core/Renderer';
 import type { Enemy, EnemyType } from '../entities/Enemy';
 import { Npc, QuestItem } from '../entities/Npc';
+import { PlayerAvatar } from '../entities/PlayerAvatar';
 import { EYE_HEIGHT, PlayerController } from '../entities/PlayerController';
 import { WandView } from '../entities/WandView';
 import { EnemyManager } from '../systems/EnemyManager';
@@ -15,8 +16,9 @@ import { Particles } from '../systems/Particles';
 import { Sfx } from '../systems/Sfx';
 import { LightPool, PLAYER_SPELLS, ProjectileSystem, type ImpactInfo, type SpellDef } from '../systems/Spells';
 import { Hud, type SlotState } from '../ui/Hud';
+import { WorldMap } from '../ui/WorldMap';
 import { createSeededRandom } from '../utils/random';
-import { CLEARING, FOREST, GRAVEYARD, OBELISK_SITES } from '../world/terrain';
+import { CLEARING, FOREST, FOREST_EDGE, GRAVEYARD, OBELISK_SITES, inSchool } from '../world/terrain';
 import { World } from '../world/World';
 import { QuestLine, type Line, type QuestApi } from './Quests';
 
@@ -61,7 +63,15 @@ export class Game {
   private readonly enemies: EnemyManager;
   private readonly player = new PlayerController();
   private readonly wand = new WandView();
-  private readonly npc = new Npc(0, -1, 0);
+  private readonly avatar = new PlayerAvatar();
+  private thirdPerson = false;
+  private castPulse = 0;
+  private readonly camGoal = new THREE.Vector3();
+  private readonly lookPt = new THREE.Vector3();
+  private readonly npc = new Npc(3.5, 58, Math.PI);
+  private readonly map = new WorldMap();
+  private readonly known = new Set<string>(['stupefy']);
+  private mapOpen = false;
   private items: QuestItem[] = [];
   private readonly sfx = new Sfx();
   private readonly hud = new Hud();
@@ -128,7 +138,9 @@ export class Game {
     this.lights = new LightPool(this.scene, 6);
     this.projectiles = new ProjectileSystem(this.scene, this.world, this.particles);
     this.enemies = new EnemyManager(this.scene, this.world, () => this.rng());
+    this.npc.group.position.y = this.world.heightAt(this.npc.group.position.x, this.npc.group.position.z);
     this.scene.add(this.npc.group);
+    this.scene.add(this.avatar.group);
     this.scene.add(this.camera);
     this.wand.attach(this.camera);
 
@@ -143,7 +155,7 @@ export class Game {
     this.setupZones();
     this.bindUi();
     this.selectSpell(0);
-    this.player.spawn(0, 30, 0, this.world);
+    this.player.spawn(FOREST_EDGE.x, FOREST_EDGE.z, 0, this.world);
     this.resize();
     window.addEventListener('resize', this.resize);
     this.installTestHooks();
@@ -186,14 +198,20 @@ export class Game {
       { x: FOREST.x - 25, z: FOREST.z - 5, r: 25, types: ['spider', 'inferi'], max: 3, timer: 0, tag: '' },
       { x: GRAVEYARD.x + 10, z: GRAVEYARD.z + 40, r: 18, types: ['inferi', 'inferi', 'wizard'], max: 3, timer: 0, tag: '' },
       { x: -40, z: -80, r: 22, types: ['wizard', 'inferi', 'wraith'], max: 3, timer: 0, tag: '' },
-      { x: 60, z: 50, r: 20, types: ['inferi', 'spider', 'wizard'], max: 3, timer: 0, tag: '' },
+      { x: 88, z: 78, r: 18, types: ['spider', 'wizard'], max: 3, timer: 0, tag: '' },
     ];
     this.zones.forEach((z, i) => (z.tag = `amb${i}`));
   }
 
   private bindUi(): void {
     const byId = (id: string) => document.getElementById(id) as HTMLElement;
-    byId('start-button').addEventListener('click', () => this.beginGame());
+    byId('start-button').addEventListener('click', () => {
+      if (!this.commitName(true)) return;
+      this.beginGame();
+    });
+    byId('player-name').addEventListener('keydown', (e) => {
+      if ((e as KeyboardEvent).key === 'Enter') byId('start-button').click();
+    });
     byId('resume-button').addEventListener('click', () => this.resume());
     byId('retry-button').addEventListener('click', () => this.respawn());
     byId('continue-button').addEventListener('click', () => {
@@ -221,21 +239,33 @@ export class Game {
       document.getElementById(`screen-${s}`)?.classList.toggle('hidden', s !== id);
     }
     this.hud.setVisible(id === null || id === 'pause');
+    if (id === 'title') this.map.setMode('title');
+    else if (id === null || id === 'pause') this.map.setMode('mini');
+    else this.map.setMode('hidden');
+    this.mapOpen = false;
   }
 
   private beginGame(): void {
     this.sfx.unlock();
     this.showScreen(null);
     this.state = 'playing';
+    this.player.level = 1;
+    this.player.xp = 0;
+    this.player.dmgMul = 1;
+    this.player.maxHp = 100;
+    this.player.maxMana = 100;
     this.player.hp = this.player.maxHp;
     this.player.mana = this.player.maxMana;
+    this.known.clear();
+    this.known.add('stupefy');
+    this.world.schoolOpen = false;
     this.enemies.clear();
     this.projectiles.clear();
     this.particles.clear();
     for (const it of this.items) this.scene.remove(it.group);
     this.items = [];
     this.ult = 0;
-    this.player.spawn(0, 30, 0, this.world);
+    this.player.spawn(FOREST_EDGE.x, FOREST_EDGE.z, 0, this.world);
     this.quest.start(0);
     this.input.i.requestLock();
     this.hud.toast(this.quest.stage.title, 'Nhiệm vụ mới');
@@ -278,9 +308,10 @@ export class Game {
       get npcPos() {
         return g.npc.group.position;
       },
-      spawn: (type, x, z, tag, aggro = false) => {
-        const e = g.enemies.spawn(type, x, z, tag, aggro);
-        g.particles.burst(e.hitCenter, new THREE.Color(0.4, 1.6, 0.6), 30, 5, 0.5, 0.8, () => g.rng());
+      spawn: (type, x, z, tag, aggro = false) => g.placeEnemy(type, x, z, tag, aggro),
+      spawnNamed: (type, x, z, tag, name, hp, xp) => {
+        const e = g.placeEnemy(type, x, z, tag, true);
+        e.retitle(name, hp, xp);
         return e;
       },
       count: (tag) => g.enemies.count(tag),
@@ -301,7 +332,63 @@ export class Game {
       questSound: () => g.sfx.quest(),
       victory: () => g.victory(),
       rng: () => g.rng(),
+      grantXp: (amount) => g.gainXp(amount),
+      learnSpell: (id) => {
+        if (g.known.has(id)) return;
+        g.known.add(id);
+        const spell = PLAYER_SPELLS.find((s) => s.id === id);
+        g.hud.toast(`Học ${spell?.name ?? id}`, 'Phép mới trong thanh phép');
+        const idx = PLAYER_SPELLS.findIndex((s) => s.id === id);
+        if (idx >= 0) g.selectSpell(idx);
+      },
+      relic: (label, kind, amount) => {
+        if (kind === 'hp') {
+          g.player.maxHp += amount;
+          g.player.hp = Math.min(g.player.maxHp, g.player.hp + amount);
+          g.hud.toast(label, `+${amount} máu`);
+        } else if (kind === 'mana') {
+          g.player.maxMana += amount;
+          g.player.mana = Math.min(g.player.maxMana, g.player.mana + amount);
+          g.hud.toast(label, `+${amount} mana`);
+        } else {
+          g.player.dmgMul += amount;
+          g.hud.toast(label, `+${Math.round(amount * 100)}% sát thương phép`);
+        }
+      },
+      openSchool: () => {
+        g.world.schoolOpen = true;
+      },
     };
+  }
+
+  private commitName(required: boolean): boolean {
+    const el = document.getElementById('player-name') as HTMLInputElement | null;
+    const hint = document.getElementById('name-hint');
+    const clean = (el?.value ?? '').replace(/[<>&]/g, '').trim().slice(0, 24);
+    if (!clean) {
+      if (required) {
+        if (hint) hint.textContent = 'Hãy đặt tên trước khi bước vào rừng.';
+        el?.focus();
+        return false;
+      }
+      return true;
+    }
+    this.quest.playerName = clean;
+    this.hud.setName(clean);
+    if (hint) hint.textContent = '';
+    return true;
+  }
+
+  /** Inferi stay outside the school until the last chapter opens the gate. */
+  private placeEnemy(type: EnemyType, x: number, z: number, tag: string, aggro: boolean): Enemy {
+    if (type === 'inferi' && !this.world.schoolOpen && inSchool(x, z)) {
+      const side = this.rng() < 0.5 ? -1 : 1;
+      x = side * (12 + this.rng() * 10);
+      z = 88 + this.rng() * 18;
+    }
+    const e = this.enemies.spawn(type, x, z, tag, aggro);
+    this.particles.burst(e.hitCenter, new THREE.Color(0.4, 1.6, 0.6), 30, 5, 0.5, 0.8, () => this.rng());
+    return e;
   }
 
   private startDialogue(lines: Line[], then?: () => void): void {
@@ -334,7 +421,7 @@ export class Game {
     const t = document.getElementById('victory-text');
     if (t) {
       const m = Math.floor(this.playTime / 60);
-      t.textContent = `Kẻ Gọi Hồn đã gục ngã và nghi lễ phục sinh tan thành tro bụi. Năm mươi năm hòa bình được giữ trọn. Cấp ${this.player.level} · ${m} phút trong đêm dài nhất của lâu đài. Tàn dư của Hội Tro Tàn vẫn lẩn khuất — bạn có thể tiếp tục săn chúng.`;
+      t.textContent = `Chúa tể Hắc ám gục giữa sân trường. Mai, Đăng và Hà còn sống, cổng đã im. Cấp ${this.player.level} · ${m} phút. Tàn dư của Hội Tro Tàn vẫn trong rừng — bạn có thể tiếp tục săn chúng.`;
     }
     this.showScreen('victory');
   }
@@ -369,6 +456,9 @@ export class Game {
       return;
     }
 
+    if ((this.state === 'playing' || this.state === 'dialogue') && input.wasPressed('KeyV')) this.toggleView();
+    this.castPulse = Math.max(0, this.castPulse - dt * 2.2);
+
     if (this.state === 'dialogue') {
       if (input.wasPressed('KeyE') || input.wasPressed('Space') || input.wasPressed('Enter') || input.lmbPressed) this.nextDialogue();
       this.updateCamera(0);
@@ -381,7 +471,16 @@ export class Game {
 
     if (this.state === 'playing') {
       this.playTime += dt;
-      if (input.wasPressed('Escape') && !input.locked) this.pause();
+      if (input.wasPressed('KeyM')) {
+        this.mapOpen = !this.mapOpen;
+        this.map.setOpen(this.mapOpen);
+      }
+      if (input.wasPressed('Escape')) {
+        if (this.mapOpen) {
+          this.mapOpen = false;
+          this.map.setOpen(false);
+        } else if (!input.locked) this.pause();
+      }
       this.updatePlayer(dt);
       this.updateCombat(dt);
       this.updateEnemies(dt);
@@ -399,10 +498,22 @@ export class Game {
     this.publishDiagnostics();
   }
 
+  private toggleView(): void {
+    this.thirdPerson = !this.thirdPerson;
+    this.avatar.group.visible = this.thirdPerson;
+    this.wand.root.visible = !this.thirdPerson;
+    this.hud.toast(this.thirdPerson ? 'Nhìn toàn thân' : 'Góc nhìn thứ nhất', 'Phím V để đổi');
+  }
+
   private updateTitleCamera(t: number): void {
-    const a = t * 0.04 + 0.6;
-    this.camera.position.set(Math.sin(a) * 78, 26 + Math.sin(t * 0.1) * 4, 30 + Math.cos(a) * 78);
-    this.camera.lookAt(0, 14, -8);
+    const y = this.world.heightAt(FOREST_EDGE.x, FOREST_EDGE.z);
+    this.avatar.group.visible = true;
+    this.avatar.group.position.set(FOREST_EDGE.x, y, FOREST_EDGE.z);
+    this.avatar.group.rotation.y = -2.64;
+    this.avatar.pose(t);
+    const sway = Math.sin(t * 0.2) * 0.08;
+    this.camera.position.set(0.85 + sway, y + 1.55, FOREST_EDGE.z + 1.55);
+    this.camera.lookAt(FOREST_EDGE.x, y + 1.5, FOREST_EDGE.z);
     this.moon.position.set(this.camera.position.x * 0.3, 0, 0).addScaledVector(this.world.moonDir, 120);
     this.moon.target.position.set(0, 0, 0);
     this.wand.root.visible = false;
@@ -450,7 +561,17 @@ export class Game {
   }
 
   private selectSpell(i: number): void {
-    this.selected = (i + PLAYER_SPELLS.length) % PLAYER_SPELLS.length;
+    const n = PLAYER_SPELLS.length;
+    let idx = ((i % n) + n) % n;
+    if (!this.known.has(PLAYER_SPELLS[idx].id)) {
+      const dir = i >= this.selected ? 1 : -1;
+      for (let k = 0; k < n; k++) {
+        idx = (idx + dir + n) % n;
+        if (this.known.has(PLAYER_SPELLS[idx].id)) break;
+      }
+    }
+    if (!this.known.has(PLAYER_SPELLS[idx].id)) return;
+    this.selected = idx;
     this.wand.setSpellColor(PLAYER_SPELLS[this.selected].color);
   }
 
@@ -479,7 +600,11 @@ export class Game {
     for (let i = 0; i < this.cooldowns.length; i++) this.cooldowns[i] = Math.max(0, this.cooldowns[i] - dt);
     this.healCd = Math.max(0, this.healCd - dt);
 
-    for (let k = 0; k < PLAYER_SPELLS.length; k++) if (input.wasPressed(`Digit${k + 1}`)) this.selectSpell(k);
+    for (let k = 0; k < PLAYER_SPELLS.length; k++) {
+      if (!input.wasPressed(`Digit${k + 1}`)) continue;
+      if (!this.known.has(PLAYER_SPELLS[k].id)) this.hud.subtitle('', `Chưa học ${PLAYER_SPELLS[k].name}.`, 1.4);
+      else this.selectSpell(k);
+    }
     if (input.wheel !== 0) this.selectSpell(this.selected + input.wheel);
 
     // Protego
@@ -496,7 +621,7 @@ export class Game {
 
     // Cast
     const spell = PLAYER_SPELLS[this.selected];
-    if (input.lmb && !this.shieldOn && this.cooldowns[this.selected] <= 0) {
+    if (input.lmb && !this.shieldOn && this.cooldowns[this.selected] <= 0 && this.known.has(spell.id)) {
       if (p.mana >= spell.mana) this.cast(spell);
       else if (input.lmbPressed) this.hud.subtitle('', 'Không đủ mana!', 1.2);
     }
@@ -515,7 +640,9 @@ export class Game {
 
     // Projectiles
     this.camera.getWorldDirection(this.camFwd);
-    const shieldCenter = this.tmp.copy(this.camera.position).addScaledVector(this.camFwd, 0.9);
+    const shieldCenter = this.thirdPerson
+      ? this.tmp.set(p.pos.x, p.pos.y + 1.15, p.pos.z).addScaledVector(this.player.forward(this.tmp2), 0.65)
+      : this.tmp.copy(this.camera.position).addScaledVector(this.camFwd, 0.9);
     this.impacts.length = 0;
     this.projectiles.update(
       dt,
@@ -560,7 +687,8 @@ export class Game {
     this.camera.getWorldDirection(this.camFwd);
     const target = new THREE.Vector3();
     this.aimPoint(origin, this.camFwd, target);
-    const tip = this.wand.tipWorld(new THREE.Vector3());
+    const tip = this.thirdPerson ? this.avatar.tipWorld(new THREE.Vector3()) : this.wand.tipWorld(new THREE.Vector3());
+    this.castPulse = 1;
     const dir = target.sub(tip).normalize();
     if (dir.dot(this.camFwd) < 0.2) dir.copy(this.camFwd);
     this.projectiles.spawn('player', spell, tip, dir, p.dmgMul);
@@ -697,7 +825,7 @@ export class Game {
       this.sfx.setShield(false);
       this.input.i.exitLock();
       const cause = document.getElementById('death-cause');
-      if (cause) cause.textContent = `Bị hạ bởi: ${source}. Bạn sẽ trở lại đầu nhiệm vụ “${this.quest.stage.title}”.`;
+      if (cause) cause.textContent = `Bị hạ bởi: ${source}. ${this.quest.playerName} sẽ trở lại đầu nhiệm vụ “${this.quest.stage.title}”.`;
       this.showScreen('death');
     }
   }
@@ -742,7 +870,7 @@ export class Game {
       },
       onCast: (e) => this.sfx.enemyCast(e.type === 'boss'),
       onSummon: (boss, phase) => {
-        this.hud.subtitle('Mordrake', phase === 1 ? 'Trỗi dậy, những kẻ đã chết! Bảo vệ ta!' : 'Bóng tối, hãy nuốt chửng nó!', 4);
+        this.hud.subtitle(boss.stats.name, phase === 1 ? 'Trỗi dậy, những kẻ đã chết! Bảo vệ ta!' : 'Bóng tối, hãy nuốt chửng nó!', 4);
         this.hud.toast('Mordrake dựng khiên', 'Hạ lũ tay sai để phá khiên', true);
         const types: EnemyType[] = phase === 1 ? ['inferi', 'inferi', 'inferi', 'wizard'] : ['wraith', 'wraith', 'inferi', 'wizard'];
         types.forEach((t, i) => {
@@ -795,7 +923,8 @@ export class Game {
       const it = this.items[i];
       const d = Math.hypot(it.group.position.x - p.pos.x, it.group.position.z - p.pos.z);
       if (d < 2.6) {
-        prompt = `<kbd>E</kbd> Nhặt ${it.label}`;
+        const verb = it.id.startsWith('rescue-') ? 'Giải cứu' : 'Nhặt';
+        prompt = `<kbd>E</kbd> ${verb} ${it.label}`;
         if (input.wasPressed('KeyE')) {
           this.scene.remove(it.group);
           this.items.splice(i, 1);
@@ -828,7 +957,7 @@ export class Game {
     const p = this.player.pos;
     for (const z of this.zones) {
       if (this.quest.bossStage && Math.hypot(z.x - GRAVEYARD.x, z.z - GRAVEYARD.z) < 60) continue;
-      if (this.quest.index < 2) continue; // keep the opening focused on the courtyard
+      if (this.quest.index < 1) continue;
       z.timer -= dt;
       if (z.timer > 0) continue;
       z.timer = 8;
@@ -841,6 +970,7 @@ export class Game {
       const x = z.x + Math.cos(a) * r;
       const zz = z.z + Math.sin(a) * r;
       if (!this.world.isWalkable(x, zz)) continue;
+      if (t === 'inferi' && !this.world.schoolOpen && inSchool(x, zz)) continue;
       const e = this.enemies.spawn(t, x, zz, '', false);
       e.zone = z.tag;
       z.timer = 45;
@@ -855,19 +985,50 @@ export class Game {
 
   private updateCamera(dt: number): void {
     const p = this.player;
-    this.wand.root.visible = true;
     const hSpeed = Math.hypot(p.vel.x, p.vel.z);
     const bob = p.onGround ? Math.sin(p.bobPhase * 2) * 0.035 * Math.min(1, hSpeed / 6) : 0;
-    this.camera.position.set(p.pos.x, p.pos.y + EYE_HEIGHT + bob, p.pos.z);
     this.trauma = Math.max(0, this.trauma - dt * 1.4);
     const s = this.reducedMotion ? 0 : this.trauma * this.trauma;
-    const t = this.time * 30;
+    const shakeT = this.time * 30;
     this.camera.rotation.order = 'YXZ';
-    this.camera.rotation.set(
-      p.pitch + s * 0.05 * Math.sin(t * 1.3),
-      p.yaw + s * 0.05 * Math.sin(t * 1.7 + 1),
-      s * 0.04 * Math.sin(t * 2.1 + 2),
-    );
+    if (this.thirdPerson) {
+      this.wand.root.visible = false;
+      this.avatar.group.visible = true;
+      this.avatar.update(p, dt, hSpeed, this.shieldOn, this.castPulse);
+      const dist = 4.7;
+      const backX = Math.sin(p.yaw);
+      const backZ = Math.cos(p.yaw);
+      this.lookPt.set(
+        p.pos.x - Math.sin(p.yaw) * Math.cos(p.pitch) * 1.1,
+        p.pos.y + 1.15 + Math.sin(p.pitch) * 1.1,
+        p.pos.z - Math.cos(p.yaw) * Math.cos(p.pitch) * 1.1,
+      );
+      this.camGoal.set(
+        this.lookPt.x + backX * dist * Math.max(0.35, Math.cos(p.pitch)),
+        this.lookPt.y + 0.85 - Math.sin(p.pitch) * 2.4,
+        this.lookPt.z + backZ * dist * Math.max(0.35, Math.cos(p.pitch)),
+      );
+      const toCam = this.tmp.copy(this.camGoal).sub(this.lookPt);
+      const maxDist = Math.max(0.4, toCam.length());
+      toCam.multiplyScalar(1 / maxDist);
+      const hit = this.world.raycast(this.lookPt, toCam, maxDist);
+      const pulled = Math.max(1.2, Math.min(maxDist, hit - 0.28));
+      this.camGoal.copy(this.lookPt).addScaledVector(toCam, pulled);
+      const k = dt <= 0 ? 1 : 1 - Math.exp(-8 * dt);
+      this.camera.position.lerp(this.camGoal, k);
+      this.camera.lookAt(this.lookPt);
+      this.camera.rotation.z += s * 0.04 * Math.sin(shakeT * 2.1);
+      this.camera.rotation.x += s * 0.03 * Math.sin(shakeT * 1.3);
+    } else {
+      this.avatar.group.visible = false;
+      this.wand.root.visible = true;
+      this.camera.position.set(p.pos.x, p.pos.y + EYE_HEIGHT + bob, p.pos.z);
+      this.camera.rotation.set(
+        p.pitch + s * 0.05 * Math.sin(shakeT * 1.3),
+        p.yaw + s * 0.05 * Math.sin(shakeT * 1.7 + 1),
+        s * 0.04 * Math.sin(shakeT * 2.1 + 2),
+      );
+    }
     this.fovKick = Math.max(0, this.fovKick - dt * 30);
     const fov = 75 + (p.sprinting ? 6 : 0) + this.fovKick;
     if (Math.abs(this.camera.fov - fov) > 0.05) {
@@ -900,7 +1061,8 @@ export class Game {
     const states: SlotState[] = PLAYER_SPELLS.map((s, i) => ({
       cdFrac: this.cooldowns[i] / s.cooldown,
       cdLeft: this.cooldowns[i],
-      usable: p.mana >= s.mana,
+      usable: p.mana >= s.mana && this.known.has(s.id),
+      locked: !this.known.has(s.id),
     }));
     states.push({ cdFrac: 0, cdLeft: 0, usable: p.mana > 2 });
     states.push({ cdFrac: this.healCd / HEAL_CD, cdLeft: this.healCd, usable: p.mana >= HEAL_MANA });
@@ -910,6 +1072,7 @@ export class Game {
     this.hud.setSlots(this.selected, states, `rgb(${(c.r / m) * 255},${(c.g / m) * 255},${(c.b / m) * 255})`);
     this.hud.setUltimateReady(this.ult >= 100);
     this.hud.setQuest(this.quest.stage.title, this.quest.stage.objectives());
+    this.map.setPlayer(p.pos.x, p.pos.z, p.yaw);
 
     // target / boss bar
     const boss = this.enemies.boss();
@@ -920,27 +1083,57 @@ export class Game {
       this.hud.setTarget(this.lastTarget.stats.name, this.lastTarget.hp / this.lastTarget.maxHp);
     } else this.hud.setTarget(null);
 
-    // quest marker
+    // quest marker: an arrow on the objective, or on the screen edge pointing at it
     const mk = this.quest.marker();
     if (mk) {
       const dist = Math.hypot(mk.x - p.pos.x, mk.z - p.pos.z);
+      this.map.setGoal(mk.x, mk.z);
       this.screen.copy(mk).project(this.camera);
       const w = this.canvas.clientWidth;
       const h = this.canvas.clientHeight;
-      let x = (this.screen.x * 0.5 + 0.5) * w;
-      let y = (-this.screen.y * 0.5 + 0.5) * h;
-      let edge = false;
-      if (this.screen.z > 1) {
-        x = w - x;
-        y = h - 40;
-        edge = true;
+      const behind = this.screen.z > 1;
+      let sx = (this.screen.x * 0.5 + 0.5) * w;
+      let sy = (-this.screen.y * 0.5 + 0.5) * h;
+      if (behind) {
+        sx = w - sx;
+        sy = h - sy;
       }
-      const pad = 40;
-      if (x < pad || x > w - pad || y < pad || y > h - pad) edge = true;
-      x = Math.min(w - pad, Math.max(pad, x));
-      y = Math.min(h - pad, Math.max(pad + 120, y));
-      this.hud.setMarker(x, y, dist, edge, dist > 4);
-    } else this.hud.setMarker(0, 0, 0, false, false);
+      const cx = w * 0.5;
+      const cy = h * 0.5;
+      const dx = sx - cx;
+      const dy = sy - cy;
+      const padX = 86;
+      const padTop = 78;
+      const padBot = 128;
+      const maxX = cx - padX;
+      const maxUp = cy - padTop;
+      const maxDown = h - padBot - cy;
+      let t = Infinity;
+      if (dx !== 0) t = Math.min(t, maxX / Math.abs(dx));
+      if (dy < 0) t = Math.min(t, maxUp / -dy);
+      else if (dy > 0) t = Math.min(t, maxDown / dy);
+      const onScreen = !behind && t >= 1;
+      let x: number;
+      let y: number;
+      let angle: number;
+      if (onScreen) {
+        x = sx;
+        y = sy - 34;
+        angle = Math.PI;
+      } else if (!Number.isFinite(t)) {
+        x = cx;
+        y = h - padBot;
+        angle = Math.PI;
+      } else {
+        x = cx + dx * t;
+        y = cy + dy * t;
+        angle = Math.atan2(dy, dx) + Math.PI / 2;
+      }
+      this.hud.setMarker(x, y, dist, !onScreen, angle, dist > 2.8);
+    } else {
+      this.map.setGoal(null);
+      this.hud.setMarker(0, 0, 0, false, 0, false);
+    }
 
     // enemy bars
     const bars: Array<{ x: number; y: number; frac: number; w: number }> = [];

@@ -433,7 +433,7 @@ function buildFromModel(type: EnemyType, mats: THREE.MeshStandardMaterial[]): { 
 
 export class Enemy implements Hittable {
   readonly group: THREE.Group;
-  readonly stats: EnemyStats;
+  stats: EnemyStats;
   readonly mats: THREE.MeshStandardMaterial[] = [];
   readonly rig: Rig;
   readonly hitCenter = new THREE.Vector3();
@@ -470,8 +470,15 @@ export class Enemy implements Hittable {
   removed = false;
   private readonly baseEmissive: THREE.Color[] = [];
 
+  /** Copy stats so a chapter boss can wear this body without changing every enemy of the type. */
+  retitle(name: string, hp: number, xp: number): void {
+    this.stats = { ...this.stats, name, hp, xp };
+    this.maxHp = hp;
+    this.hp = hp;
+  }
+
   constructor(readonly type: EnemyType, x: number, y: number, z: number, rng: () => number) {
-    this.stats = ENEMY_STATS[type];
+    this.stats = { ...ENEMY_STATS[type] };
     this.hp = this.maxHp = this.stats.hp;
     this.hitRadius = type === 'spider' ? 0.75 : type === 'obelisk' ? 1.2 : type === 'boss' ? 0.9 : type === 'wraith' ? 0.7 : 0.5;
     let built: { group: THREE.Group; rig: Rig };

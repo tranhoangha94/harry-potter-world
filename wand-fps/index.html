@@ -38,6 +38,7 @@
         <div id="vitals">
           <div class="level-badge"><span>Cấp</span><strong id="level-value">1</strong></div>
           <div class="vital-bars">
+            <div id="player-name-hud"></div>
             <div class="vital hp"><div class="fill" id="hp-fill"></div><span id="hp-text">100</span></div>
             <div class="vital mana"><div class="fill" id="mana-fill"></div><span id="mana-text">100</span></div>
             <div class="vital xp"><div class="fill" id="xp-fill"></div></div>
@@ -49,9 +50,16 @@
         <div id="prompt" class="hidden"></div>
         <div id="subtitle" class="hidden"></div>
         <div id="toasts"></div>
-        <div id="marker" class="hidden"><div class="diamond"></div><span id="marker-dist"></span></div>
+        <div id="marker" class="hidden"><div class="arrow"></div><span id="marker-dist"></span></div>
         <div id="floaters"></div>
       </section>
+
+      <div id="world-map" class="map-title">
+        <canvas id="map-canvas" width="560" height="560"></canvas>
+        <div id="map-you"></div>
+        <div id="map-goal" class="hidden"></div>
+        <div class="map-hint"><kbd>M</kbd> bản đồ</div>
+      </div>
 
       <section id="dialogue" class="hidden">
         <div id="dialogue-speaker"></div>
@@ -64,9 +72,9 @@
           <div class="kicker">Năm 2048 · Năm mươi năm sau trận chiến cuối cùng</div>
           <h1>Hậu Duệ <em>Đũa Phép</em></h1>
           <p class="lede">
-            Chúa tể Hắc ám đã chết từ nửa thế kỷ trước. Nhưng ở rìa Rừng Cấm, một giáo phái tự xưng
-            <strong>Hội Tro Tàn</strong> đang dựng ba cột đá nguyền rủa và chuẩn bị nghi lễ đánh thức hắn tại Nghĩa Địa Cổ.
-            Bạn — học sinh năm năm, mang dòng máu nhà Potter — là người duy nhất nghe được tiếng gọi.
+            Chúa tể Hắc ám đã chết từ nửa thế kỷ trước. Bạn thức dậy ở bìa rừng: lâu đài trên mỏm đá vẫn khóa cửa với âm binh,
+            nhưng <strong>Hội Tro Tàn</strong> đã bắt ba người bạn và đang mở đường cho hắn trở lại.
+            Bảy chương. Rừng là nơi luyện sức mạnh. Trận cuối cùng diễn ra trong sân trường.
           </p>
           <div class="controls-grid">
             <div><kbd>W A S D</kbd> Di chuyển</div>
@@ -77,9 +85,14 @@
             <div><kbd>F</kbd> Episkey hồi máu</div>
             <div><kbd>R</kbd> Expecto Patronum (khi đầy)</div>
             <div><kbd>Q</kbd> Lướt né · <kbd>Shift</kbd> Chạy · <kbd>Space</kbd> Nhảy</div>
-            <div><kbd>E</kbd> Tương tác</div>
-            <div><kbd>Esc</kbd> Tạm dừng</div>
+            <div><kbd>E</kbd> Tương tác · giải cứu</div>
+            <div><kbd>V</kbd> Nhìn toàn thân</div>
+            <div><kbd>M</kbd> Bản đồ · <kbd>Esc</kbd> Tạm dừng</div>
           </div>
+          <label class="name-field">Tên của bạn
+            <input id="player-name" type="text" maxlength="24" placeholder="Viết tên bạn muốn dùng" autocomplete="off" />
+          </label>
+          <p id="name-hint" class="name-hint"></p>
           <button id="start-button" class="primary" type="button">Bắt đầu hành trình</button>
           <div class="fineprint">Một fan game phi thương mại. Thế giới, nhân vật và quái vật đều được dựng mới bằng code.</div>
         </div>

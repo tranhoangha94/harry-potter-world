@@ -7,7 +7,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
  * with origins at the joints, so the game's procedural animation drives them.
  * Missing files are fine: callers fall back to the procedural meshes.
  */
-export type ModelName = 'inferi' | 'spider' | 'wizard' | 'boss' | 'wraith' | 'professor' | 'wand';
+export type ModelName = 'inferi' | 'spider' | 'wizard' | 'boss' | 'wraith' | 'professor' | 'wand' | 'player';
 
 const FILES: Record<ModelName, string> = {
   inferi: 'inferi.glb',
@@ -17,6 +17,7 @@ const FILES: Record<ModelName, string> = {
   wraith: 'wraith.glb',
   professor: 'professor.glb',
   wand: 'wand.glb',
+  player: 'player.glb',
 };
 
 const cache = new Map<ModelName, THREE.Object3D>();

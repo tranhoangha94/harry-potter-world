@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Enemy, type EnemyType } from '../entities/Enemy';
 import type { World } from '../world/World';
+import { inSchool } from '../world/terrain';
 import type { Particles } from './Particles';
 import { ENEMY_SPELLS, type ProjectileSystem } from './Spells';
 
@@ -138,6 +139,13 @@ export class EnemyManager {
     if (!e.stats.flying && !this.world.isWalkable(e.pos.x, e.pos.z)) {
       e.pos.x = ox;
       e.pos.z = oz;
+    }
+    // The dead cannot cross the school gate until the last chapter opens it.
+    if (e.type === 'inferi' && !this.world.schoolOpen && inSchool(e.pos.x, e.pos.z)) {
+      e.pos.x = ox;
+      e.pos.z = oz;
+      e.vel.x = 0;
+      e.vel.z = 0;
     }
     const ground = this.world.heightAt(e.pos.x, e.pos.z);
     if (e.stats.flying) {
