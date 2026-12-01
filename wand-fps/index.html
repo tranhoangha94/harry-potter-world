@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#07090f" />
+    <link rel="icon" href="data:," />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&display=swap&subset=vietnamese"
+      rel="stylesheet"
+    />
+    <title>Hậu Duệ Đũa Phép</title>
+  </head>
+  <body>
+    <main id="app">
+      <canvas id="game-canvas" aria-label="Màn hình game"></canvas>
+
+      <div id="vignette-hurt"></div>
+      <div id="vignette-frost"></div>
+
+      <section id="hud" class="hidden" aria-live="polite">
+        <div id="crosshair"><i></i><i></i><i></i><i></i><b></b></div>
+        <div id="hitmarker"></div>
+
+        <div id="quest-panel">
+          <div class="quest-kicker">Nhiệm vụ</div>
+          <div id="quest-title"></div>
+          <ul id="quest-objectives"></ul>
+        </div>
+
+        <div id="target-bar" class="hidden">
+          <div id="target-name"></div>
+          <div class="bar"><div id="target-fill"></div><div id="target-shield"></div></div>
+        </div>
+
+        <div id="vitals">
+          <div class="level-badge"><span>Cấp</span><strong id="level-value">1</strong></div>
+          <div class="vital-bars">
+            <div class="vital hp"><div class="fill" id="hp-fill"></div><span id="hp-text">100</span></div>
+            <div class="vital mana"><div class="fill" id="mana-fill"></div><span id="mana-text">100</span></div>
+            <div class="vital xp"><div class="fill" id="xp-fill"></div></div>
+          </div>
+        </div>
+
+        <div id="spellbar"></div>
+
+        <div id="prompt" class="hidden"></div>
+        <div id="subtitle" class="hidden"></div>
+        <div id="toasts"></div>
+        <div id="marker" class="hidden"><div class="diamond"></div><span id="marker-dist"></span></div>
+        <div id="floaters"></div>
+      </section>
+
+      <section id="dialogue" class="hidden">
+        <div id="dialogue-speaker"></div>
+        <div id="dialogue-text"></div>
+        <div id="dialogue-hint">Nhấn <kbd>E</kbd> hoặc <kbd>Space</kbd> để tiếp tục</div>
+      </section>
+
+      <section id="screen-title" class="screen">
+        <div class="screen-inner">
+          <div class="kicker">Năm 2048 · Năm mươi năm sau trận chiến cuối cùng</div>
+          <h1>Hậu Duệ <em>Đũa Phép</em></h1>
+          <p class="lede">
+            Chúa tể Hắc ám đã chết từ nửa thế kỷ trước. Nhưng ở rìa Rừng Cấm, một giáo phái tự xưng
+            <strong>Hội Tro Tàn</strong> đang dựng ba cột đá nguyền rủa và chuẩn bị nghi lễ đánh thức hắn tại Nghĩa Địa Cổ.
+            Bạn — học sinh năm năm, mang dòng máu nhà Potter — là người duy nhất nghe được tiếng gọi.
+          </p>
+          <div class="controls-grid">
+            <div><kbd>W A S D</kbd> Di chuyển</div>
+            <div><kbd>Chuột</kbd> Ngắm</div>
+            <div><kbd>Chuột trái</kbd> Niệm phép</div>
+            <div><kbd>Chuột phải</kbd> Protego (giơ đúng lúc để phản đòn)</div>
+            <div><kbd>1–4</kbd> / <kbd>Lăn chuột</kbd> Đổi phép</div>
+            <div><kbd>F</kbd> Episkey hồi máu</div>
+            <div><kbd>R</kbd> Expecto Patronum (khi đầy)</div>
+            <div><kbd>Q</kbd> Lướt né · <kbd>Shift</kbd> Chạy · <kbd>Space</kbd> Nhảy</div>
+            <div><kbd>E</kbd> Tương tác</div>
+            <div><kbd>Esc</kbd> Tạm dừng</div>
+          </div>
+          <button id="start-button" class="primary" type="button">Bắt đầu hành trình</button>
+          <div class="fineprint">Một fan game phi thương mại. Thế giới, nhân vật và quái vật đều được dựng mới bằng code.</div>
+        </div>
+      </section>
+
+      <section id="screen-pause" class="screen hidden">
+        <div class="screen-inner small">
+          <h2>Tạm dừng</h2>
+          <label class="slider">Độ nhạy chuột <input id="sens" type="range" min="0.6" max="2.5" step="0.1" value="1" /></label>
+          <label class="slider">Âm lượng <input id="vol" type="range" min="0" max="1" step="0.05" value="0.7" /></label>
+          <button id="resume-button" class="primary" type="button">Tiếp tục</button>
+        </div>
+      </section>
+
+      <section id="screen-death" class="screen hidden">
+        <div class="screen-inner small">
+          <h2 class="danger">Bạn đã gục ngã</h2>
+          <p id="death-cause"></p>
+          <button id="retry-button" class="primary" type="button">Hồi sinh tại điểm kiểm tra</button>
+        </div>
+      </section>
+
+      <section id="screen-victory" class="screen hidden">
+        <div class="screen-inner">
+          <div class="kicker">Nghi lễ đã bị phá vỡ</div>
+          <h1>Bình minh trở lại <em>lâu đài</em></h1>
+          <p class="lede" id="victory-text"></p>
+          <button id="continue-button" class="primary" type="button">Tiếp tục khám phá & săn quái</button>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

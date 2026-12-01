@@ -1,0 +1,10 @@
+import { chromium } from '@playwright/test';
+const browser = await chromium.launch({ channel: 'chromium' });
+const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+await page.goto('http://127.0.0.1:5188');
+await page.waitForFunction(() => (window.__THREE_GAME_DIAGNOSTICS__?.frame ?? 0) > 20);
+await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__.setState('active-play'));
+await page.evaluate(() => window.__WAND_DEBUG__.teleport(0.6, 3.2));
+await page.waitForTimeout(1200);
+await page.screenshot({ path: 'artifacts/captures/professor.png' });
+await browser.close();
