@@ -189,7 +189,7 @@ export class WandView {
       kick * 0.06,
     );
     this.pivot.rotation.set(kick * 0.35 + this.shieldBlend * 0.5, this.shieldBlend * 0.4, this.swayX * 2 - this.shieldBlend * 0.3);
-    const pulse = 0.028 + Math.sin(time * 6) * 0.004 + kick * 0.09 + charge * 0.012;
+    const pulse = 0.012 + Math.sin(time * 6) * 0.002 + charge * 0.008;
     this.glow.scale.setScalar(pulse);
 
     this.shield.visible = this.shieldBlend > 0.02;

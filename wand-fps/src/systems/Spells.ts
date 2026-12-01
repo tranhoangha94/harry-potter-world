@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import type { World } from '../world/World';
-import { glowTexture } from '../world/textures';
 import type { Particles } from './Particles';
 
 export type SpellId = 'stupefy' | 'incendio' | 'glacius' | 'bombarda' | 'curse' | 'bossCurse' | 'spit';
@@ -182,62 +181,157 @@ export interface Hittable {
   hitRadius: number;
 }
 
+const BEAM_UP = new THREE.Vector3(0, 1, 0);
+const BEAM_RIGHT = new THREE.Vector3(1, 0, 0);
+
+function beamMaterial(color: THREE.Color): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+    uniforms: { uColor: { value: color } },
+    vertexShader: /* glsl */ `
+      attribute float aHot;
+      varying vec2 vUv;
+      varying float vHot;
+      void main() {
+        vUv = uv;
+        vHot = aHot;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor;
+      varying vec2 vUv;
+      varying float vHot;
+      void main() {
+        float across = abs(vUv.y - 0.5) * 2.0;
+        float edge = pow(max(0.0001, 1.0 - across), mix(1.35, 4.0, vHot));
+        float tail = smoothstep(0.0, 0.04, vUv.x);
+        float body = 0.85 + 0.35 * smoothstep(0.02, 0.7, vUv.x);
+        float peak = max(uColor.r, max(uColor.g, uColor.b));
+        vec3 hue = uColor / max(peak, 0.0001);
+        vec3 col = hue * edge * body * (1.15 + vHot * 0.85);
+        col += vec3(0.45) * edge * vHot * body;
+        float a = edge * tail * mix(0.5, 1.0, vHot);
+        if (a < 0.02) discard;
+        gl_FragColor = vec4(col, a);
+      }`,
+  });
+}
+
 export class Projectile {
-  readonly mesh: THREE.Group;
+  readonly mesh: THREE.Mesh;
   readonly pos = new THREE.Vector3();
   readonly prev = new THREE.Vector3();
   readonly vel = new THREE.Vector3();
+  readonly origin = new THREE.Vector3();
   alive = false;
   life = 0;
   owner: 'player' | 'enemy' = 'player';
   damageMul = 1;
   reflected = false;
-  private trailAcc = 0;
+  sparkAcc = 0;
+  private readonly positions = new Float32Array(8 * 3);
+  private readonly posAttr: THREE.BufferAttribute;
+  private readonly head = new THREE.Vector3();
+  private readonly tail = new THREE.Vector3();
+  private readonly tangent = new THREE.Vector3();
+  private readonly toCam = new THREE.Vector3();
+  private readonly side = new THREE.Vector3();
+  private readonly mid = new THREE.Vector3();
 
   constructor(readonly spell: SpellDef) {
-    this.mesh = new THREE.Group();
-    const core = new THREE.Mesh(
-      new THREE.SphereGeometry(spell.size, 10, 8),
-      new THREE.MeshBasicMaterial({ color: spell.color.clone().multiplyScalar(1.4), toneMapped: false }),
-    );
-    const halo = new THREE.Sprite(
-      new THREE.SpriteMaterial({
-        map: glowTexture(),
-        color: spell.color,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        transparent: true,
-      }),
-    );
-    halo.scale.setScalar(spell.size * 9);
-    this.mesh.add(core, halo);
+    const uvs = new Float32Array(8 * 2);
+    const hot = new Float32Array(8);
+    const corners = [0, 0, 0, 1, 1, 0, 1, 1];
+    for (let layer = 0; layer < 2; layer++) {
+      for (let c = 0; c < 4; c++) {
+        const i = layer * 4 + c;
+        uvs[i * 2] = corners[c * 2];
+        uvs[i * 2 + 1] = corners[c * 2 + 1];
+        hot[i] = layer;
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    this.posAttr = new THREE.BufferAttribute(this.positions, 3);
+    this.posAttr.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('position', this.posAttr);
+    geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    geo.setAttribute('aHot', new THREE.BufferAttribute(hot, 1));
+    geo.setIndex([0, 1, 2, 2, 1, 3, 4, 5, 6, 6, 5, 7]);
+    this.mesh = new THREE.Mesh(geo, beamMaterial(spell.color));
+    this.mesh.frustumCulled = false;
     this.mesh.visible = false;
+    this.mesh.renderOrder = 6;
+    this.mesh.matrixAutoUpdate = false;
   }
 
-  emitTrail(particles: Particles, dt: number, rng: () => number): void {
-    this.trailAcc += dt * (this.spell.size > 0.18 ? 140 : 90);
-    const n = Math.floor(this.trailAcc);
-    this.trailAcc -= n;
-    const c = this.spell.color;
-    for (let k = 0; k < n; k++) {
-      const t = k / Math.max(1, n);
-      const x = this.prev.x + (this.pos.x - this.prev.x) * t;
-      const y = this.prev.y + (this.pos.y - this.prev.y) * t;
-      const z = this.prev.z + (this.pos.z - this.prev.z) * t;
-      const j = this.spell.size * 1.2;
-      particles.emit(
-        x + (rng() - 0.5) * j,
-        y + (rng() - 0.5) * j,
-        z + (rng() - 0.5) * j,
-        (rng() - 0.5) * 0.8,
-        (rng() - 0.5) * 0.8 + (this.spell.kind === 'fire' ? 1.2 : 0),
-        (rng() - 0.5) * 0.8,
-        c,
-        this.spell.size * 2.6,
-        0.28 + rng() * 0.2,
-        3,
-      );
+  /** Camera-facing ray. The tail stays on the cast point until the bolt has left the wand. */
+  layout(camera: THREE.Camera): void {
+    const speed = this.vel.length();
+    if (speed < 1e-4) {
+      this.mesh.visible = false;
+      return;
     }
+    this.head.copy(this.pos);
+    this.tangent.copy(this.vel).multiplyScalar(1 / speed);
+    const length = Math.min(11, Math.max(5.5, this.spell.speed * 0.14));
+    if (this.head.distanceTo(this.origin) <= length) this.tail.copy(this.origin);
+    else this.tail.copy(this.head).addScaledVector(this.tangent, -length);
+
+    this.tangent.subVectors(this.head, this.tail);
+    const span = this.tangent.length();
+    if (span < 0.04) {
+      this.mesh.visible = false;
+      return;
+    }
+    this.tangent.multiplyScalar(1 / span);
+    this.mid.copy(this.head).add(this.tail).multiplyScalar(0.5);
+    this.toCam.subVectors(camera.position, this.mid);
+    this.side.crossVectors(this.tangent, this.toCam);
+    if (this.side.lengthSq() < 1e-8) this.side.crossVectors(this.tangent, BEAM_UP);
+    if (this.side.lengthSq() < 1e-8) this.side.crossVectors(this.tangent, BEAM_RIGHT);
+    this.side.normalize();
+
+    // Width grows with distance so the ray stays a thin streak on screen.
+    // A fixed world width balloons into a fireball where it leaves the wand.
+    const distTail = Math.max(0.35, camera.position.distanceTo(this.tail));
+    const distHead = Math.max(0.35, camera.position.distanceTo(this.head));
+    const bulk = Math.max(1, this.spell.size / 0.12);
+    const wTail = distTail * 0.03 * bulk;
+    const wHead = distHead * 0.036 * bulk;
+    this.ribbon(0, wTail * 1.65, wHead * 1.65);
+    this.ribbon(4, wTail * 0.7, wHead * 0.7);
+    this.posAttr.needsUpdate = true;
+    this.mesh.visible = true;
+    this.mesh.updateMatrix();
+  }
+
+  private ribbon(offset: number, wTail: number, wHead: number): void {
+    this.vert(offset, this.tail, -wTail);
+    this.vert(offset + 1, this.tail, wTail);
+    this.vert(offset + 2, this.head, -wHead);
+    this.vert(offset + 3, this.head, wHead);
+  }
+
+  private vert(i: number, base: THREE.Vector3, w: number): void {
+    const o = i * 3;
+    this.positions[o] = base.x + this.side.x * w;
+    this.positions[o + 1] = base.y + this.side.y * w;
+    this.positions[o + 2] = base.z + this.side.z * w;
+  }
+
+  /** A point on the streak. `along` is 0 at the tail and 1 at the head. */
+  wakePoint(along: number, across: number, lift: number, out: THREE.Vector3): void {
+    out.lerpVectors(this.tail, this.head, along);
+    this.side.crossVectors(this.tangent, BEAM_UP);
+    if (this.side.lengthSq() < 1e-6) this.side.crossVectors(this.tangent, BEAM_RIGHT);
+    this.side.normalize();
+    this.toCam.crossVectors(this.side, this.tangent);
+    out.addScaledVector(this.side, across);
+    out.addScaledVector(this.toCam, lift);
   }
 }
 
@@ -256,12 +350,14 @@ export class ProjectileSystem {
   readonly list: Projectile[] = [];
   private readonly tmp = new THREE.Vector3();
   private readonly seg = new THREE.Vector3();
+  private readonly sparkPos = new THREE.Vector3();
+  private readonly sparkColor = new THREE.Color();
+  private sparkState = 1;
 
   constructor(
     private readonly scene: THREE.Object3D,
-    private readonly particles: Particles,
     private readonly world: World,
-    private readonly rng: () => number,
+    private readonly particles: Particles,
   ) {}
 
   spawn(owner: 'player' | 'enemy', spell: SpellDef, origin: THREE.Vector3, dir: THREE.Vector3, damageMul = 1): Projectile {
@@ -276,11 +372,12 @@ export class ProjectileSystem {
     p.reflected = false;
     p.damageMul = damageMul;
     p.life = 3.5;
+    p.sparkAcc = 0;
     p.pos.copy(origin);
     p.prev.copy(origin);
+    p.origin.copy(origin);
     p.vel.copy(dir).normalize().multiplyScalar(spell.speed);
-    p.mesh.position.copy(origin);
-    p.mesh.visible = true;
+    p.mesh.visible = false;
     return p;
   }
 
@@ -310,6 +407,8 @@ export class ProjectileSystem {
     player: { center: THREE.Vector3; radius: number; shield: { active: boolean; center: THREE.Vector3; radius: number; parry: boolean } },
     out: ImpactInfo[],
     onReflect: (p: Projectile) => void,
+    camera: THREE.Camera,
+    sparkle = true,
   ): void {
     for (const p of this.list) {
       if (!p.alive) continue;
@@ -317,8 +416,6 @@ export class ProjectileSystem {
       p.prev.copy(p.pos);
       p.vel.y += p.spell.gravity * dt;
       p.pos.addScaledVector(p.vel, dt);
-      p.mesh.position.copy(p.pos);
-      p.emitTrail(this.particles, dt, this.rng);
 
       let hit: Hittable | null = null;
       let done = false;
@@ -342,7 +439,10 @@ export class ProjectileSystem {
             p.vel.multiplyScalar(-1.5);
             p.life = 2.5;
             p.pos.copy(p.prev);
+            p.origin.copy(p.pos);
             onReflect(p);
+            p.layout(camera);
+            if (sparkle) this.sprinkle(p, dt, camera);
             continue;
           }
           out.push({ spell: p.spell, point: p.pos.clone(), owner: p.owner, damageMul: 0, target: null, dir: p.vel.clone().normalize(), hitPlayer: false, blocked: true });
@@ -380,7 +480,48 @@ export class ProjectileSystem {
         });
         p.alive = false;
         p.mesh.visible = false;
+      } else {
+        p.layout(camera);
+        if (sparkle && p.mesh.visible) this.sprinkle(p, dt, camera);
       }
     }
+  }
+
+  /** Star glints along the rear of the beam. They drift almost in place, then wink out. */
+  private sprinkle(p: Projectile, dt: number, camera: THREE.Camera): void {
+    p.sparkAcc += dt;
+    if (p.sparkAcc < 0.014) return;
+    const steps = Math.min(3, Math.floor(p.sparkAcc / 0.014));
+    p.sparkAcc -= steps * 0.014;
+    for (let s = 0; s < steps; s++) {
+      const along = this.rand() * this.rand() * 0.78;
+      p.wakePoint(along, (this.rand() - 0.5) * 0.28, (this.rand() - 0.5) * 0.28, this.sparkPos);
+      if (camera.position.distanceToSquared(this.sparkPos) < 1.96) continue;
+      const hot = this.rand() > 0.42;
+      if (hot) this.sparkColor.set(2.6, 2.5, 2.35);
+      else this.sparkColor.copy(p.spell.color);
+      this.particles.emit(
+        this.sparkPos.x,
+        this.sparkPos.y,
+        this.sparkPos.z,
+        (this.rand() - 0.5) * 0.4,
+        (this.rand() - 0.5) * 0.3,
+        (this.rand() - 0.5) * 0.4,
+        this.sparkColor,
+        hot ? 0.11 : 0.16,
+        0.28 + this.rand() * 0.28,
+        0.5,
+        0,
+        -0.65,
+        1,
+        14 + this.rand() * 20,
+        this.rand() * Math.PI * 2,
+      );
+    }
+  }
+
+  private rand(): number {
+    this.sparkState = (Math.imul(this.sparkState, 1664525) + 1013904223) >>> 0;
+    return this.sparkState / 4294967296;
   }
 }

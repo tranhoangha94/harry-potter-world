@@ -2,50 +2,51 @@ import * as THREE from 'three';
 import { instantiate } from '../assets/Models';
 import { glowTexture, parchmentTexture } from '../world/textures';
 
-/** Professor Aurelia Vance — quest giver in the courtyard. */
+/** Giáo sư Dumbledore — quest giver in the courtyard. The GLB is the real model; this block is only the fallback. */
 export class Npc {
   readonly group = new THREE.Group();
-  readonly name = 'Giáo sư Aurelia Vance';
+  readonly name = 'Giáo sư Dumbledore';
   private head: THREE.Object3D = new THREE.Group();
   private armR: THREE.Object3D = new THREE.Group();
   private t = 0;
 
   constructor(x: number, z: number, faceYaw: number) {
-    const robe = new THREE.MeshStandardMaterial({ color: '#2d1d4a', roughness: 0.85 });
-    const trim = new THREE.MeshStandardMaterial({ color: '#c9a548', roughness: 0.4, metalness: 0.7 });
-    const skin = new THREE.MeshStandardMaterial({ color: '#d9b49a', roughness: 0.6 });
-    const hair = new THREE.MeshStandardMaterial({ color: '#b8b6b4', roughness: 0.8 });
-    const skirt = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.3, 14, 1, true), robe);
-    skirt.position.y = 0.65;
-    const chest = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.27, 0.55, 12), robe);
-    chest.position.y = 1.3;
+    const robe = new THREE.MeshStandardMaterial({ color: '#3c206c', roughness: 0.85 });
+    const trim = new THREE.MeshStandardMaterial({ color: '#e0b85a', roughness: 0.35, metalness: 0.8 });
+    const skin = new THREE.MeshStandardMaterial({ color: '#e6c2a2', roughness: 0.6 });
+    const hair = new THREE.MeshStandardMaterial({ color: '#f4f1ea', roughness: 0.75 });
+    const skirt = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.45, 14, 1, true), robe);
+    skirt.position.y = 0.72;
+    const chest = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.28, 0.58, 12), robe);
+    chest.position.y = 1.42;
     const collar = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.035, 6, 14), trim);
     collar.rotation.x = Math.PI / 2;
-    collar.position.y = 1.56;
-    this.head.position.y = 1.75;
+    collar.position.y = 1.7;
+    this.head.position.y = 1.88;
     const face = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 10), skin);
-    const bun = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), hair);
-    bun.position.set(0, 0.04, 0.13);
+    const beard = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.55, 8), hair);
+    beard.position.set(0, -0.22, -0.06);
     const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), hair);
-    hairCap.position.y = 0.01;
-    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.02, 20), robe);
-    brim.position.y = 0.12;
-    const hatGeo = new THREE.ConeGeometry(0.17, 0.62, 14, 3);
+    hairCap.position.y = 0.02;
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.02, 20), robe);
+    brim.position.y = 0.14;
+    const hatGeo = new THREE.ConeGeometry(0.16, 0.7, 14, 3);
     const hp = hatGeo.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < hp.count; i++) {
       const y = hp.getY(i);
-      if (y > 0.1) hp.setZ(i, hp.getZ(i) + (y - 0.1) * 0.35); // bent tip
+      if (y > 0.12) hp.setZ(i, hp.getZ(i) + (y - 0.12) * 0.4);
     }
     hatGeo.computeVertexNormals();
     const hat = new THREE.Mesh(hatGeo, robe);
-    hat.position.y = 0.43;
-    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.05, 14), trim);
-    band.position.y = 0.16;
-    const glasses = new THREE.Mesh(new THREE.TorusGeometry(0.035, 0.006, 4, 10), trim);
-    glasses.position.set(-0.05, 0.01, -0.13);
+    hat.position.y = 0.5;
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.05, 14), trim);
+    band.position.y = 0.18;
+    const glasses = new THREE.Mesh(new THREE.TorusGeometry(0.032, 0.005, 4, 8, Math.PI), trim);
+    glasses.rotation.z = Math.PI;
+    glasses.position.set(-0.05, -0.01, -0.13);
     const glasses2 = glasses.clone();
     glasses2.position.x = 0.05;
-    this.head.add(face, bun, hairCap, brim, hat, band, glasses, glasses2);
+    this.head.add(face, beard, hairCap, brim, hat, band, glasses, glasses2);
     const armL = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.1, 0.65, 8), robe);
     armL.position.set(-0.28, 1.25, 0);
     armL.rotation.z = 0.15;

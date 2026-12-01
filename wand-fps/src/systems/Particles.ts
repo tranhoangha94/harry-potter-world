@@ -18,7 +18,11 @@ export class Particles {
   private readonly grav: Float32Array;
   private readonly size0: Float32Array;
   private readonly grow: Float32Array;
+  private readonly shape: Float32Array;
+  private readonly twinkle: Float32Array;
+  private readonly phase: Float32Array;
   private next = 0;
+  private time = 0;
   private readonly geo: THREE.BufferGeometry;
   readonly material: THREE.ShaderMaterial;
 
@@ -35,37 +39,57 @@ export class Particles {
     this.grav = new Float32Array(max);
     this.size0 = new Float32Array(max);
     this.grow = new Float32Array(max);
+    this.shape = new Float32Array(max);
+    this.twinkle = new Float32Array(max);
+    this.phase = new Float32Array(max);
     this.geo = new THREE.BufferGeometry();
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     this.geo.setAttribute('pColor', new THREE.BufferAttribute(this.col, 3).setUsage(THREE.DynamicDrawUsage));
     this.geo.setAttribute('pSize', new THREE.BufferAttribute(this.size, 1).setUsage(THREE.DynamicDrawUsage));
     this.geo.setAttribute('pAlpha', new THREE.BufferAttribute(this.alpha, 1).setUsage(THREE.DynamicDrawUsage));
+    this.geo.setAttribute('pShape', new THREE.BufferAttribute(this.shape, 1).setUsage(THREE.DynamicDrawUsage));
+    this.geo.setAttribute('pTwinkle', new THREE.BufferAttribute(this.twinkle, 1).setUsage(THREE.DynamicDrawUsage));
+    this.geo.setAttribute('pPhase', new THREE.BufferAttribute(this.phase, 1).setUsage(THREE.DynamicDrawUsage));
     this.material = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
-      uniforms: { uScale: { value: 400 } },
+      uniforms: { uScale: { value: 400 }, uTime: { value: 0 } },
       vertexShader: /* glsl */ `
         attribute vec3 pColor;
         attribute float pSize;
         attribute float pAlpha;
+        attribute float pTwinkle;
+        attribute float pPhase;
+        attribute float pShape;
         uniform float uScale;
+        uniform float uTime;
         varying vec3 vColor;
         varying float vAlpha;
+        varying float vShape;
         void main() {
           vColor = pColor;
-          vAlpha = pAlpha;
+          vShape = pShape;
+          float blink = pTwinkle > 0.0 ? 0.28 + 0.72 * abs(sin(uTime * pTwinkle + pPhase)) : 1.0;
+          vAlpha = pAlpha * blink;
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
-          gl_PointSize = pSize * uScale / max(-mv.z, 0.1);
+          gl_PointSize = pSize * mix(1.0, blink, step(0.5, pShape)) * uScale / max(-mv.z, 0.1);
           gl_Position = projectionMatrix * mv;
           if (pAlpha <= 0.0) gl_PointSize = 0.0;
         }`,
       fragmentShader: /* glsl */ `
         varying vec3 vColor;
         varying float vAlpha;
+        varying float vShape;
         void main() {
-          float d = length(gl_PointCoord - 0.5) * 2.0;
-          float a = pow(max(1.0 - d, 0.0), 1.6) * vAlpha;
+          vec2 q = gl_PointCoord - 0.5;
+          float d = length(q) * 2.0;
+          float soft = pow(max(1.0 - d, 0.0), 1.6);
+          float armX = pow(max(0.0001, 1.0 - abs(q.x) * 8.0), 1.35) * smoothstep(0.5, 0.02, abs(q.y));
+          float armY = pow(max(0.0001, 1.0 - abs(q.y) * 8.0), 1.35) * smoothstep(0.5, 0.02, abs(q.x));
+          float core = pow(max(0.0001, 1.0 - d), 2.4);
+          float star = clamp(max(core, max(armX, armY)), 0.0, 1.0);
+          float a = mix(soft, star, step(0.5, vShape)) * vAlpha;
           if (a < 0.003) discard;
           gl_FragColor = vec4(vColor * a, a);
         }`,
@@ -92,6 +116,9 @@ export class Particles {
     drag = 1.5,
     gravity = 0,
     grow = 0,
+    shape = 0,
+    twinkle = 0,
+    phase = 0,
   ): void {
     const i = this.next;
     this.next = (this.next + 1) % this.max;
@@ -113,6 +140,9 @@ export class Particles {
     this.drag[i] = drag;
     this.grav[i] = gravity;
     this.grow[i] = grow;
+    this.shape[i] = shape;
+    this.twinkle[i] = twinkle;
+    this.phase[i] = phase;
   }
 
   /** Spherical burst. */
@@ -157,6 +187,8 @@ export class Particles {
   }
 
   update(dt: number): void {
+    this.time += dt;
+    this.material.uniforms.uTime.value = this.time;
     for (let i = 0; i < this.max; i++) {
       if (this.life[i] <= 0) continue;
       this.life[i] -= dt;
@@ -180,6 +212,9 @@ export class Particles {
     (this.geo.attributes.pColor as THREE.BufferAttribute).needsUpdate = true;
     (this.geo.attributes.pSize as THREE.BufferAttribute).needsUpdate = true;
     (this.geo.attributes.pAlpha as THREE.BufferAttribute).needsUpdate = true;
+    (this.geo.attributes.pShape as THREE.BufferAttribute).needsUpdate = true;
+    (this.geo.attributes.pTwinkle as THREE.BufferAttribute).needsUpdate = true;
+    (this.geo.attributes.pPhase as THREE.BufferAttribute).needsUpdate = true;
   }
 
   clear(): void {

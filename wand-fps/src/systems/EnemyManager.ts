@@ -343,7 +343,6 @@ export class EnemyManager {
       DIR.y += (ctx.rng() - 0.5) * 0.03;
       ctx.projectiles.spawn('enemy', spell, tip, DIR);
     }
-    ctx.particles.burst(tip, spell.color, 12, 3, 0.2, 0.3, ctx.rng);
     ctx.onCast(e);
   }
 

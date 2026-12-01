@@ -122,7 +122,7 @@ export function cobbleTexture(): THREE.CanvasTexture {
 export function grassTexture(): THREE.CanvasTexture {
   return cached('grass', () =>
     makeTexture(512, 37, (ctx, size, rng) => {
-      ctx.fillStyle = '#7d8a6a';
+      ctx.fillStyle = '#6a8644';
       ctx.fillRect(0, 0, size, size);
       for (let i = 0; i < 9000; i++) {
         const x = rng() * size;

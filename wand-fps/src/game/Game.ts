@@ -126,7 +126,7 @@ export class Game {
 
     this.scene.add(this.particles.points);
     this.lights = new LightPool(this.scene, 6);
-    this.projectiles = new ProjectileSystem(this.scene, this.particles, this.world, () => this.rng());
+    this.projectiles = new ProjectileSystem(this.scene, this.world, this.particles);
     this.enemies = new EnemyManager(this.scene, this.world, () => this.rng());
     this.scene.add(this.npc.group);
     this.scene.add(this.camera);
@@ -546,6 +546,8 @@ export class Game {
         }
         if (best) proj.vel.subVectors(best.hitCenter, proj.pos).normalize().multiplyScalar(proj.spell.speed * 1.6);
       },
+      this.camera,
+      !this.reducedMotion,
     );
     for (const imp of this.impacts) this.resolveImpact(imp);
   }
@@ -565,8 +567,7 @@ export class Game {
     this.wand.cast();
     this.sfx.cast(spell.id);
     this.hud.castPulse();
-    this.particles.burst(tip, spell.color, 10, 2.5, 0.12, 0.25, () => this.rng());
-    this.lights.flash(tip, spell.color, spell.id === 'bombarda' ? 25 : 10, 0.15, 8);
+    this.lights.flash(tip, spell.color, spell.id === 'bombarda' ? 8 : 2.5, 0.08, 3);
     this.trauma = Math.min(1, this.trauma + (spell.id === 'bombarda' ? 0.25 : 0.04));
     if (spell.id === 'bombarda') this.fovKick += 4;
   }
@@ -1042,6 +1043,10 @@ export class Game {
           return { type: best.type, dist: bd, hp: best.hp };
         },
         teleport: (x: number, z: number) => this.player.spawn(x, z, this.player.yaw, this.world),
+        look: (yaw: number, pitch = 0) => {
+          this.player.yaw = yaw;
+          this.player.pitch = pitch;
+        },
         godMode: (on: boolean) => {
           this.player.invuln = on ? 1e9 : 0;
         },

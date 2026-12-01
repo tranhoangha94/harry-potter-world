@@ -27,7 +27,7 @@ export interface Checkpoint {
   yaw: number;
 }
 
-const PROF = 'Giáo sư Aurelia Vance';
+const PROF = 'Giáo sư Dumbledore';
 const BOSS = 'Mordrake';
 const YOU = 'Bạn';
 
